@@ -1,7 +1,7 @@
-import { BOT_BY_LEVEL, type BotLevel } from "../bots";
+import type { BotLevel } from "../bots";
 import { type Card, type RuleOptions, suitOf } from "../engine";
 
-export { BOT_BY_LEVEL, type BotLevel };
+export type { BotLevel };
 export type BotSpeed = "fast" | "normal" | "slow";
 export type HandSort = "rank-asc" | "rank-desc" | "suit";
 
@@ -58,7 +58,10 @@ export function parseSettings(raw: string | null): Settings {
   }
   return {
     botSpeed: data.botSpeed === "fast" || data.botSpeed === "slow" || data.botSpeed === "normal" ? data.botSpeed : DEFAULT_SETTINGS.botSpeed,
-    botLevel: data.botLevel === "easy" || data.botLevel === "normal" ? data.botLevel : DEFAULT_SETTINGS.botLevel,
+    botLevel:
+      data.botLevel === "easy" || data.botLevel === "normal" || data.botLevel === "hard"
+        ? data.botLevel
+        : DEFAULT_SETTINGS.botLevel,
     hints: typeof data.hints === "boolean" ? data.hints : DEFAULT_SETTINGS.hints,
     handSort: data.handSort === "rank-asc" || data.handSort === "rank-desc" || data.handSort === "suit"
       ? data.handSort : DEFAULT_SETTINGS.handSort,

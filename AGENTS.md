@@ -13,6 +13,7 @@ Read this first. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the detail beh
 | `npm run typecheck` | `tsc --noEmit` over `src`, `server`, `tests` and the Vite configs. |
 | `npm run build` | Typecheck, then the web app into `dist/`, then the server into `dist-server/index.js`. |
 | `npm start` | Runs the production server (`dist-server/index.js`), which serves `dist/` and the API. Env: `PORT` (3000), `HOST` (0.0.0.0), `STATIC_DIR` (dist), `TRUST_PROXY` (false). |
+| `npm run rl:build-bridge` | Bundles `rl/bridge.ts` into `rl/dist/bridge.mjs` for Python RL training and evaluation (see [docs/AI_RL_Environment.md](docs/AI_RL_Environment.md)). |
 | `docker compose up -d --build` | The same thing in a container. See the notes in `docker-compose.yml`. |
 
 Before calling work done, run `npm run typecheck && npm test`; for anything that touches the UI or server, also `npm run build` and look at it in a browser.
@@ -21,16 +22,19 @@ Before calling work done, run `npm run typecheck && npm test`; for anything that
 
 ```
 src/engine/   Pure game rules. No DOM, no Node, no React. Deterministic (seeded).
-src/bots/     Bots. They see only a PlayerView and the legal moves.
+src/bots/     Bots (random/easy, heuristic/normal, rl/hard), RL feature encoder (features.ts),
+              pure-TS MLP runner (mlp.ts), and exported weights (rlPolicy.ts). They see only a
+              PlayerView and the legal moves.
 src/net/      Code shared by browser and server: protocol.ts (wire types, validators, names, colours,
               room codes), presenter.ts (frame playback, pure), client.ts (fetch wrapper, browser only).
 server/       Node: rooms.ts (all room logic), app.ts (HTTP routes + long poll), static.ts, limits.ts, index.ts.
 src/ui/       React. LandingPage, GameScreen (one seat-agnostic screen), LocalGame (retained but
               not exposed in the public app), online/ (OnlineApp, useRoom hook), Menu, Board,
               settings/profile/url helpers.
-tests/        Vitest. Mirrors the layers: engine, game, bots, dealCode, dealPresentation, profile,
-              session, protocol, rooms, http, presenter, uiFeedback.
-docs/         Rules, architecture, and upcoming RL bot design.
+rl/           Python PPO training harness and Node simulation bridge (excluded from the browser/server app).
+tests/        Vitest. Mirrors the layers: engine, game, bots, rlFeatures, dealCode, dealPresentation,
+              profile, session, protocol, rooms, http, presenter, uiFeedback.
+docs/         Rules, architecture, and RL bot training/environment docs.
 ```
 
 `index.html` contains the crawlable landing text and search/social metadata; `public/robots.txt` and `public/sitemap.xml` are the crawler files.
@@ -43,7 +47,7 @@ docs/         Rules, architecture, and upcoming RL bot design.
 4. **Bump `PROTOCOL_VERSION`** (`src/net/protocol.ts`) whenever the wire format or rules change in a way an already-open page can't handle. Servers answer an old client with `426 outdated` and the page asks the player to reload.
 5. **Validate all input at the edge.** Use the `parse*` helpers in `protocol.ts`; bodies are capped at 4 KB. Names are cleaned (`cleanName`), colours are sent by id (`PALETTE`), never as CSS.
 6. **Rules live in one seam.** Variant behaviour is in `src/engine/rules.ts`, and house-rule flags are `RuleOptions` (currently `bombsBeatAnything`). Add a flag there, honour it where chops are decided (`rules.ts` and the chop checks in `game.ts`), then expose it in the UI (`Menu.tsx`, `settings.ts`) and in the room settings (`parseRules` in `protocol.ts`).
-7. **Update tests and docs in the same change.** New engine behaviour gets a test in `tests/engine.test.ts` or `tests/game.test.ts`. New endpoints or room behaviour get tests in `tests/rooms.test.ts` / `tests/http.test.ts`.
+7. **Update tests and docs in the same change.** New engine behaviour gets a test in `tests/engine.test.ts` or `tests/game.test.ts`. New endpoints or room behaviour get tests in `tests/rooms.test.ts` / `tests/http.test.ts`. RL feature or pipeline changes update [docs/AI_RL_Environment.md](docs/AI_RL_Environment.md) and `tests/rlFeatures.test.ts`, and completed training runs and benchmark results are recorded in [docs/RL_Training_Log.md](docs/RL_Training_Log.md).
 
 ## Defaults the owner chose on purpose (don't "fix" these)
 

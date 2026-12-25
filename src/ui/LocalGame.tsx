@@ -6,8 +6,9 @@ import { LocalGameTab, MenuDialog, type MenuTab, BombRow, BotLevelRow, PersonalR
 import type { OnlineIntent } from "./online/intent";
 import { LOCAL_PLAYERS, PlayersContext } from "./players";
 import { RulesDialog } from "./Rules";
+import { BOT_BY_LEVEL } from "../bots";
 import { HUMAN, initSession, isTurnShown, reduceSession } from "./session";
-import { BOT_BY_LEVEL, BOT_TIMING, type Settings, rulesFromSettings } from "./settings";
+import { BOT_TIMING, type Settings, rulesFromSettings } from "./settings";
 import { randomSeed, startingOptions } from "./url";
 
 interface Props {

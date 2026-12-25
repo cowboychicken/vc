@@ -1,49 +1,114 @@
-# RL Bot Design Notes (Upcoming)
+# RL Bot Design & Training Pipeline
 
-> **Status: upcoming, not yet implemented.** Today's bots are `randomBot` (`easy`) and `heuristicBot` (`normal`). This document outlines how an RL-trained policy will plug into the existing TypeScript `Bot` interface without touching the game rules or server.
+> **Status: wired in as `"hard"` (`rlBot`) alongside `randomBot` (`easy`) and `heuristicBot` (`normal`).** This document describes the PPO training pipeline in [rl/](../rl/) and how exported weights run in [src/bots/](../src/bots/) without touching the game rules or server.
 
-## 1. Integration Boundary
+## 1. Architecture Overview
 
-Any trained policy must conform to the existing contract in `src/bots/`:
+Instead of re-implementing Tiến Lên rules in Python, training runs against the **exact TypeScript engine** via a lightweight Node simulation bridge:
 
-- **Interface (`src/bots/types.ts`):** `Bot` exposes `choose(view: PlayerView, legal: readonly Move[], rng: Rng): Move`. It must only read `view` (never full `GameState`) and must return one of the moves in `legal`.
-- **Registration (`src/bots/levels.ts` & `src/net/protocol.ts`):** Add the bot to `BOT_LEVELS` and `BOT_BY_LEVEL`, and widen `BotLevel` / `parseBotLevel` (and `PROTOCOL_VERSION` if adding a level visible to clients). `Server` (`RoomManager`) and `BotLevelRow` pick it up automatically.
-- **Self-play & simulation (`src/bots/simulate.ts`):** `playOut(start, bots, rng)` already runs full games across 4 `Bot` instances and validates every move via `botMove`.
-- **Training vs. inference:** Training can run offline (e.g., against a fast self-play runner or a faithful port of `src/engine`), then export weights/policy (for example, ONNX or pure-TypeScript MLP weights) so inference runs in Node inside `RoomManager` with no external Python service.
+- **Feature encoder ([src/bots/features.ts](../src/bots/features.ts)):** Pure TypeScript functions `encodeState(view)` (`STATE_DIM = 180`) and `encodeMoves(view, legal)` (`ACTION_DIM = 67`) that read only a `PlayerView`.
+- **Pure-TS inference ([src/bots/mlp.ts](../src/bots/mlp.ts)):** `createMlpBot(name, weights)` runs exported JSON weights (`MlpPolicyWeights`) with zero external runtime dependencies and implements the standard `Bot` interface (`src/bots/types.ts`).
+- **Node bridge ([rl/bridge.ts](../rl/bridge.ts)):** Bundled with `npm run rl:build-bridge` into `rl/dist/bridge.mjs`. Runs `N` games in parallel, auto-advances opponent seats and forced 1-move turns inside Node, and talks to Python over stdin/stdout NDJSON.
+- **Python trainer ([rl/train_ppo.py](../rl/train_ppo.py)) & evaluator ([rl/eval.py](../rl/eval.py)):** PyTorch Actor-Critic (`CandidateActorCritic` in [rl/model.py](../rl/model.py)) trained with PPO and variable-action candidate scoring. Automatically uses CUDA when available (`--device auto`) or CPU otherwise.
 
-## 2. Observation Space (from `PlayerView`)
+## 2. Observation & Action Encoding
 
-A learned policy should observe the same information available to a human player in `PlayerView` (`src/engine/game.ts`), never other players' hidden hands:
+### State vector (`STATE_DIM = 180`)
+Built strictly from `PlayerView` (`src/engine/game.ts`), never reading other players' hidden hands:
 
-- **Own hand:** 52-element binary vector (`1` = card in hand, `0` = not in hand).
-- **Current table:** 52-element binary vector of `view.table.combo.cards` (all zeros when leading a clear table), plus who holds the table (`view.table.seat`, encoded relative to `view.seat`).
-- **Opponent state (in relative turn order from `view.seat`):**
-  - Cards remaining per opponent (3 integers or normalized counts from `view.handSizes`).
-  - Pass status per opponent (3 binary flags from `view.passed`).
-- **Round & rules flags:** `view.openingRequired` (3♠ lead constraint) and `view.rules.bombsBeatAnything` (house rule).
-- **Played-card memory (`view.history`):** 52-element seen/played card vector (or recent-play summary) so the policy can count cards like a strong human player.
+- `[0..52)`: own hand (52-card binary vector)
+- `[52..104)`: current table combo cards (52-card binary vector; zeros when leading)
+- `[104..110)`: current table combo kind one-hot (`single`, `pair`, `triple`, `quad`, `run`, `pairRun`)
+- `[110]`: current table combo card count `/ 13`
+- `[111..115)`: relative table holder one-hot (`[none, +1, +2, +3]`)
+- `[115..167)`: cards seen in `view.history` (52-card binary vector for card counting)
+- `[167..170)`: opponent hand sizes `/ 13` in relative seat order (`+1, +2, +3`)
+- `[170..173)`: opponent has 1 card remaining flags (`+1, +2, +3`)
+- `[173..176)`: opponent `passed` flags (`+1, +2, +3`)
+- `[176]`: own hand size `/ 13`
+- `[177]`: `view.openingRequired` (3♠ lead constraint)
+- `[178]`: `view.rules.bombsBeatAnything`
+- `[179]`: leading flag (`view.table === null`)
 
-## 3. Action Space & Legal-Move Selection
+### Candidate-move vector (`ACTION_DIM = 67`)
+In Tiến Lên Miền Nam, enumerating every possible combination across 52 cards produces a huge discrete table. Instead, the policy uses **candidate-move scoring**: each legal move returned by `legalMovesForView(view)` is encoded alongside the state, scored by a factored actor network (`stateProj(s) + actionProj(a)` -> hidden layers -> 1 logit), and sampled via softmax during training (argmax at inference). This guarantees 100% legal moves.
 
-In Tiến Lên Miền Nam, enumerating every theoretically valid combination across a 52-card deck (including runs up to 12 cards and pair runs up to 6 pairs) produces a large discrete action table if masked naively.
+Each candidate move vector has:
+- `[0..52)`: cards in the move (zeros for `pass`)
+- `[52]`: `isPass` flag
+- `[53..59)`: combo kind one-hot
+- `[59]`: card count `/ 13`
+- `[60]`: `(top rank + 1) / 13`
+- `[61]`: `(top suit + 1) / 4`
+- `[62]`: `isGoOut` (empties hand immediately)
+- `[63]`: `isBomb`
+- `[64]`: `chopsTwo` (bombing a 2 / pair of 2s / triple of 2s)
+- `[65]`: `usesTwo`
+- `[66]`: `breaksRankGroup` (fraction of cards that split a held pair/triple/quad)
 
-Two practical options:
+## 3. Reward Function
 
-1. **Candidate-move scoring (recommended):** Evaluate each move in `legal: readonly Move[]` (from `legalMovesForView(view)`) by encoding the candidate `Move` (e.g., a 52-element binary card vector + pass bit + combo kind) alongside the state features and picking via softmax/argmax. This guarantees 100% legal moves with no fixed combo dictionary.
-2. **Factored / masked discrete head:** Pre-index common play shapes or factor into combo selection + pass, masked against `legalMovesForView(view)`.
+Implemented in [rl/bridge.ts](../rl/bridge.ts) (`terminalReward`):
+- **Intermediate steps:** `0.0` (episodes typically take ~10–15 agent decisions, so credit assignment is short).
+- **Win (`winner === agentSeat`):** `+1.0`.
+- **Loss:** `-0.2 - 0.03 * remainingCards - 0.15 * remainingTwos` (discourages hoarding cards or getting stuck holding 2s).
 
-## 4. Reward Shaping (Starting Hypothesis)
+## 4. Setup & Running Training
 
-The game rules have no built-in scoring or 2nd/3rd/4th placement. These values are an unvalidated starting proposal for PPO / self-play experiments and should be tuned against win rate:
+### Python environment
+Create/activate `.venv` and install PyTorch + NumPy:
 
-- **Win (first to 0 cards):** `+1.0` (or `+100`) terminal reward; `0` or negative terminal reward for losses.
-- **Remaining cards on loss:** small penalty per card left in hand (e.g., `-0.02 * hand.length`) to discourage hoarding until an opponent goes out.
-- **Unplayed 2s on loss:** extra penalty per remaining `2` (e.g., `-0.15` per 2) so the policy spends 2s before losing.
-- **Chopping a 2:** small shaping bonus for bombing a 2 (note: over-rewarding chops can distort play when saving a bomb is better).
-- **Passing:** zero or tiny negative shaping penalty only if needed to break overly passive local optima.
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+# CPU-only (fast download, ~220 MB — runs ~2,000 steps/sec on an 8-core CPU):
+pip install --index-url https://download.pytorch.org/whl/cpu torch numpy
+# Or on a machine with an NVIDIA GPU (CUDA):
+# pip install torch numpy
+```
 
-## 5. Evaluation
+Build the Node simulation bridge (re-run after editing `src/engine/`, `src/bots/`, or `rl/bridge.ts`):
 
-Benchmark candidate checkpoints with `playOut` over fixed seeds across both rule sets (`bombsBeatAnything: false` and `true`) against:
-1. `randomBot` (sanity baseline — should achieve near-100% seat-balanced win rate).
-2. `heuristicBot` (must beat the 25% four-player baseline consistently across all 4 seat positions).
+```sh
+npm run rl:build-bridge
+```
+
+### Training commands
+
+```sh
+source .venv/bin/activate
+
+# 1. Quick sanity check (~1-2 min): beat randomBot
+python -u rl/train_ppo.py --opponent random --updates 20 --eval-every 10 --eval-seeds 25
+
+# 2. Full curriculum run (starts vs randomBot, switches to heuristicBot at 75% train WR,
+#    then mixes in self-play snapshots + heuristicBot + randomBot):
+python -u rl/train_ppo.py --opponent curriculum --rules both --updates 400 --eval-every 20
+
+# 3. Resume a previous run (e.g. moving checkpoints from laptop to a GPU desktop):
+python -u rl/train_ppo.py --resume rl/checkpoints/latest.pt --updates 400 --device auto
+```
+
+Checkpoints and exported weights are written to `rl/checkpoints/` (gitignored):
+- `best.pt` / `latest.pt`: full PyTorch training state (model, optimizer, step count, `curriculum_stage`, and `snapshots` for seamless `--resume`).
+- `best_policy.json` / `latest_policy.json`: lightweight actor weights ready for `createMlpBot` in TypeScript.
+
+### Benchmarking
+
+Evaluate any exported `*_policy.json` or `.pt` checkpoint across all 4 seat positions under both `standard` (`bombsBeatAnything: false`) and `bombs` (`bombsBeatAnything: true`) rules:
+
+```sh
+source .venv/bin/activate
+python rl/eval.py rl/checkpoints/best_policy.json --seeds 100 --rules both
+```
+
+Target milestones:
+1. **Sanity baseline:** >90% win rate vs `3 × randomBot` (25% = random baseline).
+2. **Competitive milestone:** consistently >25% win rate vs `3 × heuristicBot` across both rule sets and all 4 seats.
+
+Recorded experiment runs and benchmark tables live in [RL_Training_Log.md](./RL_Training_Log.md).
+
+## 5. Updating the Wired `"hard"` Bot
+
+`rlBot` ([src/bots/rl.ts](../src/bots/rl.ts)) loads [src/bots/rlPolicy.ts](../src/bots/rlPolicy.ts) and is registered as `"hard"` in [src/bots/levels.ts](../src/bots/levels.ts), [src/net/protocol.ts](../src/net/protocol.ts), and [src/ui/Menu.tsx](../src/ui/Menu.tsx). To swap in a newly trained `best_policy.json` or `latest_policy.json`, regenerate `src/bots/rlPolicy.ts` from the JSON weights and run `npm run typecheck && npm test && npm run build`.
+

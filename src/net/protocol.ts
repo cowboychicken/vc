@@ -2,7 +2,7 @@ import type { BotLevel } from "../bots";
 import { DECK_SIZE, type Move, type PlayerView, type RuleOptions } from "../engine";
 
 /** Bump when the wire format or game rules change in a way an old page can't cope with. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const VERSION_HEADER = "x-vc13-version";
 
 export const NUM_SEATS = 4;
@@ -257,7 +257,7 @@ export function parseRules(input: unknown): RuleOptions | null {
 }
 
 export function parseBotLevel(input: unknown): BotLevel | null {
-  return input === "easy" || input === "normal" ? input : null;
+  return input === "easy" || input === "normal" || input === "hard" ? input : null;
 }
 
 export function parseProfile(input: unknown): Profile | null {

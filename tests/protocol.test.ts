@@ -9,6 +9,7 @@ import {
   formatRoomCode,
   isColorId,
   normalizeRoomCode,
+  parseBotLevel,
   parseMove,
   parseProfile,
   parseRules,
@@ -132,6 +133,13 @@ describe("parsing untrusted input", () => {
     expect(parseProfile({ name: "", color: "teal" })).toBeNull();
     expect(parseProfile({ name: "Ann", color: "chartreuse" })).toBeNull();
     expect(parseProfile("Ann")).toBeNull();
+  });
+
+  it("parses bot levels strictly", () => {
+    expect(parseBotLevel("easy")).toBe("easy");
+    expect(parseBotLevel("normal")).toBe("normal");
+    expect(parseBotLevel("hard")).toBe("hard");
+    for (const bad of ["expert", "", null, 1, undefined]) expect(parseBotLevel(bad)).toBeNull();
   });
 
   it("treats a bad since as the start", () => {

@@ -165,6 +165,7 @@ describe("settings", () => {
   it("keeps valid stored values", () => {
     const stored = { botSpeed: "fast", botLevel: "easy", hints: false, handSort: "suit", moveLog: false, darkMode: true, bombsBeatAnything: true };
     expect(parseSettings(JSON.stringify(stored))).toEqual(stored);
+    expect(parseSettings(JSON.stringify({ ...stored, botLevel: "hard" })).botLevel).toBe("hard");
   });
 
   it("defaults the hand sort for older or invalid saved settings", () => {

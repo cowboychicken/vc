@@ -54,6 +54,7 @@ npm run build && PORT=3000 npm start
 - [AGENTS.md](AGENTS.md): start here if you are going to change the code (commands, layout, rules of the road, gotchas).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it all fits together, the online protocol, deployment, decisions, and next steps.
 - [docs/VC_Game_Rules.md](docs/VC_Game_Rules.md): the card rules.
-- [docs/AI_RL_Environment.md](docs/AI_RL_Environment.md): design notes for an upcoming RL bot.
+- [docs/AI_RL_Environment.md](docs/AI_RL_Environment.md): RL bot architecture, feature layout, and PPO training/evaluation guide (`rl/`).
+- [docs/RL_Training_Log.md](docs/RL_Training_Log.md): experiment runs and benchmark results for the RL bot.
 
 The engine (`src/engine`) is pure TypeScript with no UI imports, and it runs both in the browser and on the server. Bots (`src/bots`) get only their own `PlayerView` and the legal moves.
