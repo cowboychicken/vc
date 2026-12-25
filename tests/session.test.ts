@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { heuristicBot, randomBot } from "../src/bots";
 import { applyMove, decodeDeal, encodeDeal, legalMoves } from "../src/engine";
 import { HUMAN, initSession, isTurnShown, reduceSession, type Session } from "../src/ui/session";
-import { DEFAULT_SETTINGS, parseSettings, sortHand } from "../src/ui/settings";
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, loadSettings, parseSettings, sortHand } from "../src/ui/settings";
 import { cs } from "./helpers";
 
 /** Drives a session to the end: bots via the reducer, the human by taking its first legal move. */
@@ -162,10 +162,37 @@ describe("settings", () => {
     expect(parseSettings(JSON.stringify({ botSpeed: "warp", botLevel: 3, hints: "yes", darkMode: 1 }))).toEqual(DEFAULT_SETTINGS);
   });
 
-  it("keeps valid stored values", () => {
-    const stored = { botSpeed: "fast", botLevel: "easy", hints: false, handSort: "suit", moveLog: false, darkMode: true, bombsBeatAnything: true };
-    expect(parseSettings(JSON.stringify(stored))).toEqual(stored);
-    expect(parseSettings(JSON.stringify({ ...stored, botLevel: "hard" })).botLevel).toBe("hard");
+  it("keeps valid stored values at the current version and migrates legacy botLevel to hard", () => {
+    const stored = { botSpeed: "fast", botLevel: "easy", hints: false, handSort: "suit", moveLog: false, darkMode: true, bombsBeatAnything: false };
+    expect(parseSettings(JSON.stringify(stored))).toEqual({ ...stored, botLevel: "hard" });
+    expect(parseSettings(JSON.stringify({ ...stored, version: SETTINGS_VERSION }))).toEqual(stored);
+    expect(parseSettings(JSON.stringify({ ...stored, version: SETTINGS_VERSION, botLevel: "normal" })).botLevel).toBe("normal");
+  });
+
+  it("upgrades legacy stored settings in localStorage once while preserving other choices", () => {
+    const store = new Map<string, string>([
+      ["vc13.settings", JSON.stringify({ botLevel: "normal", darkMode: true, botSpeed: "fast" })],
+    ]);
+    const original = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v); },
+      },
+    });
+    try {
+      const loaded = loadSettings();
+      expect(loaded).toMatchObject({ botLevel: "hard", darkMode: true, botSpeed: "fast" });
+      expect(JSON.parse(store.get("vc13.settings")!)).toMatchObject({
+        version: SETTINGS_VERSION,
+        botLevel: "hard",
+        darkMode: true,
+        botSpeed: "fast",
+      });
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: original });
+    }
   });
 
   it("defaults the hand sort for older or invalid saved settings", () => {

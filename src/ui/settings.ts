@@ -46,20 +46,38 @@ export const BOT_TIMING: Record<BotSpeed, { gap: number; think: number }> = {
 };
 
 const STORAGE_KEY = "vc13.settings";
+export const SETTINGS_VERSION = 2;
+
+function isCurrentVersion(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Boolean(
+      parsed &&
+        typeof parsed === "object" &&
+        "version" in parsed &&
+        typeof (parsed as { version?: unknown }).version === "number" &&
+        (parsed as { version: number }).version >= SETTINGS_VERSION,
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** Reads stored settings, ignoring anything missing or invalid. */
 export function parseSettings(raw: string | null): Settings {
-  let data: Partial<Record<keyof Settings, unknown>> = {};
+  let data: Partial<Record<keyof Settings | "version", unknown>> = {};
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
     if (parsed && typeof parsed === "object") data = parsed;
   } catch {
     // fall through to defaults
   }
+  const hasCurrentVersion = typeof data.version === "number" && data.version >= SETTINGS_VERSION;
   return {
     botSpeed: data.botSpeed === "fast" || data.botSpeed === "slow" || data.botSpeed === "normal" ? data.botSpeed : DEFAULT_SETTINGS.botSpeed,
     botLevel:
-      data.botLevel === "easy" || data.botLevel === "normal" || data.botLevel === "hard"
+      hasCurrentVersion && (data.botLevel === "easy" || data.botLevel === "normal" || data.botLevel === "hard")
         ? data.botLevel
         : DEFAULT_SETTINGS.botLevel,
     hints: typeof data.hints === "boolean" ? data.hints : DEFAULT_SETTINGS.hints,
@@ -74,7 +92,10 @@ export function parseSettings(raw: string | null): Settings {
 
 export function loadSettings(): Settings {
   try {
-    return parseSettings(localStorage.getItem(STORAGE_KEY));
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const settings = parseSettings(raw);
+    if (raw !== null && !isCurrentVersion(raw)) saveSettings(settings);
+    return settings;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -82,7 +103,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, version: SETTINGS_VERSION }));
   } catch {
     // storage unavailable (private mode, etc.); settings just won't persist
   }
