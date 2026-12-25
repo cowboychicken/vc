@@ -12,7 +12,7 @@ export const DEFAULT_RULES: RuleOptions = { bombsBeatAnything: false };
 
 /**
  * Chop strength. 0 means "not a bomb".
- * 3-pair run = 1, four of a kind = 2, 4-pair run = 3, 5-pair run = 4, ...
+ * 3-pair run = 1, four of a kind = 2, 4-pair run = 4, 5-pair run = 5, ...
  */
 export function bombPower(c: Combo): number {
   if (c.kind === "quad") return 2;

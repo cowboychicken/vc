@@ -62,7 +62,7 @@ App ─┬─ LandingPage
 - **Identity UI.** `profile.ts` gives a first-time visitor a random funny name (`FUNNY_NAMES`) and colour, saved in `vc13.profile`, so creating or joining a room never asks for anything. `ProfileEditor` (in the online menu tab) saves a colour the moment it is picked and a name with its Save button. The room code shows in the middle of the header (`GameScreen`'s `headerCenter`) and at the top of the online menu tab.
 - **Copying codes.** Every shown deal code or room code is a `CopyCode` (`CopyCode.tsx`): tap or click to copy it, with a short "copied" message from the single `ToastHost` mounted in `App`. Room links using `?room=CODE` are supported, but the UI copies the room code rather than generating an invite link.
 - **Rules.** The Rules button in the header opens `RulesDialog` (`Rules.tsx`) over the online game; tapping outside it, Escape or × closes it. The gear opens the menu. The rules are not a menu tab.
-- **End screen.** `GameOver` (`Board.tsx`) lists every player in seat order with the same look: the winner's row shows their last play (`winningPlay` in `engine/game.ts`, or the dealt hand after an instant win) with a muted "(winning hand)" note, and the others show what they still held. Online, the next game starts automatically 25 seconds after the game ends, or sooner if the host starts it; the final 10 seconds are counted down. Deals cannot be replayed. Back to menu leaves the room.
+- **End screen.** `GameOver` (`Board.tsx`) lists the winner and each opponent in seat order: the winner's row shows their last play (`winningPlay` in `engine/game.ts`, or the dealt hand after an instant win) with a muted "(winning hand)" note, and each opponent's row shows what they still held (your own losing hand is omitted because it remains visible at the bottom). Online, the next game starts automatically 25 seconds after the game ends, or sooner if the host starts it; the final 10 seconds are counted down. Deals cannot be replayed. Back to menu leaves the room.
 - **Cards and sorting.** Table cards match the player's card size and show their combination label; long combinations scroll horizontally on narrow screens. Each opponent shows a card count and current-round status. Opponent names in the game message use the logo font for quick recognition. Beside the message, Sort cycles through rank ascending, rank descending and suit; the player's card count appears below the hand. The sort choice is saved on this device and does not change game state.
 - **`PlayersContext`** (`players.tsx`) says who is at each seat. `relSeat`/`seatAt` rotate the table so *you* are always at the bottom (left, top and right follow clockwise). Single player uses `LOCAL_PLAYERS`; online builds it from the room with `playersFromRoom`.
 - **`turnShown`** exists so a bot's seat lights up *before* its card lands. `LocalGame` does this with a two-step timer. Online, the presenter drives it (section 6).
@@ -130,7 +130,7 @@ The server answers instantly, so a human's move and the following bot moves arri
 - First sight of an existing game (joining or reloading) shows the latest frame immediately. Creating a room or having quickplay create a fallback room instead plays its first deal before queued moves, unless the viewer has fallen too far behind.
 - A new deal is presented client-side before queued moves; a move by a person shows at once. The server never waits for the animation.
 - A winning move is held for 750 ms before a queued next deal, even if the host starts it immediately.
-- More than 6 frames waiting (you came back after a while) jumps to the latest.
+- More than 6 frames waiting (`MAX_ANIMATED` in `presenter.ts`) jumps to the latest; on initial room creation (`animateInitialDeal`), up to 7 frames (the deal plus 6 moves) are animated before jumping.
 - Frames are de-duplicated by number, so overlapping responses never replay a move.
 
 `useRoom` (`ui/online/useRoom.ts`) is the glue: it joins or creates once, runs the poll loop, applies responses (monotonic `rev`), feeds the presenter and exposes actions.
@@ -186,17 +186,20 @@ Things to remember when hosting:
 | `engine.test.ts`, `game.test.ts` | Combinations, chops, instant wins, turn/pass/reset flow, hidden hands, card conservation. |
 | `bots.test.ts` | Bots only ever return legal moves; seeded games terminate. |
 | `dealCode.test.ts` | Round trips, typo rejection, forgiving input. |
+| `dealPresentation.test.ts` | Deal-animation progress, counts around the table, opening messages, and reduced motion. |
+| `profile.test.ts` | Default funny-name list uniqueness and cleaning rules. |
 | `session.test.ts` | The single-player reducer. |
 | `protocol.test.ts` | Names, colours, room codes, validators. |
 | `rooms.test.ts` | The whole room model with a fake clock: join, leave, Quick Play matching, host kick, host handover, disconnect removal, turn timer and strikes, settings, start, expiry, hidden hands per seat, long-poll subscriptions. |
 | `http.test.ts` | Real HTTP against an ephemeral server: routing, Quick Play and kick endpoints, version check, limits, long-poll wake-up, static serving, `robots.txt` and `sitemap.xml`. |
 | `presenter.test.ts` | Frame playback order and timing as pure data. |
+| `uiFeedback.test.ts` | Hand sort cycling, card counts, status text, next-game countdown, and turn indicator rendering. |
 
 There is no component-test harness. UI behaviour was checked in a real browser: two players (one desktop-sized, one phone-sized) creating, joining, playing whole games, rejoining after a reload, changing name/colour, losing and regaining the network, and leaving; plus the production bundle.
 
 Not covered by automated tests (checked by hand, or not at all):
 
-- **Three-tap dark mode and the three-second logo smile** (`Logo.tsx`, `.theme-dark` in `styles.css`). The toggle and the smile delay were checked in a browser on the landing page; the dark theme was not reviewed on every screen (end-of-game dialog, menu, room stats).
+- **Three-tap dark mode and the three-second logo smile** (`Logo.tsx`, `.theme-dark` in `styles.css`). The toggle and the smile delay were checked in a browser on the landing page; the dark theme was not reviewed on every screen (end-of-game dialog, menu, room stats). In particular, `.room-stats-bubble` and `.room-stats-tail` in `game-presentation.css` currently use light-only `#fff`/`#000` rules without `.theme-dark` overrides.
 - **Host-only room settings.** Guests see the bomb and bot-level controls disabled (`SettingsTab` in `OnlineApp.tsx`). The server enforces this with `403` (tested in `rooms.test.ts`), but the disabled UI is only checked by reading the code.
 - **Landing page, Quick Play button flow and the kicked-player message.** The server side is tested; the client behaviour (`LandingPage.tsx`, `useRoom.ts`) is not.
 - **Search metadata.** Tests check that `robots.txt` and `sitemap.xml` are served, not that `index.html` metadata or the crawlable text stays in step with the landing page.
@@ -210,14 +213,14 @@ Not covered by automated tests (checked by hand, or not at all):
 - **Shared code over a shared schema.** Client and server import the same TypeScript types and validators, so the wire format can't drift. `PROTOCOL_VERSION` handles the remaining case of an old page talking to a new server.
 - **Client-side pacing.** Keeping delays out of the server keeps it simple and lets each player choose their own speed.
 
-## 11. Known limitations and ideas
+## 11. Known limitations, dormant code, and next steps
 
-- No spectators, chat, or per-room passwords (rooms are protected only by an unguessable 6-character code, about a billion combinations, which is fine for casual play).
+- No spectators, chat, rematch vote, or per-room passwords (rooms are protected only by an unguessable 6-character code, about a billion combinations, which is fine for casual play).
 - No scoring across games beyond a win count per seat, and no chop payments (Miền Bắc and other variants would go behind the `rules.ts` seam).
-- A trained bot (see `docs/AI_RL_Environment.md` for early notes) would plug in through the `Bot` interface and `BOT_BY_LEVEL`; it needs no server changes.
+- **Stronger bots & RL:** improve the heuristic bot (card counting from `history`, hand planning) or train an RL policy (see [AI_RL_Environment.md](./AI_RL_Environment.md)). Any new bot plugs in through `Bot` and `BOT_BY_LEVEL` (`src/bots/levels.ts`) with no server changes.
 - If the server ever needs to scale beyond one process, rooms would need sticky routing or a shared store.
 - A kick can't be made permanent: with no accounts, a kicked player can rejoin with a fresh identity. The same goes for a player removed after three strikes.
 - A solo player removed for running out of time sees "That room doesn't exist any more." because the room is deleted with them. The removed-for-time message only shows when other people are still in the room.
 - The turn timer is a flat 25 s with a 4 s allowance (`ManagerOptions`: `turnMs`, `turnGraceMs`, `maxStrikes`); it is not a room setting. A player who is slow only because of a very slow connection can still be timed out.
-- Single-player mode is hidden, not removed (`LocalGame.tsx` and its tests remain). Bringing it back means linking it from `App.tsx` and `LandingPage.tsx`.
-- UI behaviour has no automated tests (see section 9). A component-test harness would be the first step if the UI grows further, starting with the logo tap logic and the host-only settings.
+- **Dormant single-player code:** `LocalGame.tsx`, `session.ts`, and deal-code URL loading remain in the source and tests, but are unmounted from `App.tsx` and `LandingPage.tsx` with no current timeline to re-expose.
+- **UI testing & persistence:** UI behaviour has no component-test harness (see section 9), and stats live in room memory only (no persisted cross-session stats or login).

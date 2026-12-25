@@ -28,8 +28,9 @@ server/       Node: rooms.ts (all room logic), app.ts (HTTP routes + long poll),
 src/ui/       React. LandingPage, GameScreen (one seat-agnostic screen), LocalGame (retained but
               not exposed in the public app), online/ (OnlineApp, useRoom hook), Menu, Board,
               settings/profile/url helpers.
-tests/        Vitest. Mirrors the layers: engine, game, bots, dealCode, session, protocol, rooms, http, presenter.
-docs/         Rules, architecture, plan. Older exploratory docs are marked as such.
+tests/        Vitest. Mirrors the layers: engine, game, bots, dealCode, dealPresentation, profile,
+              session, protocol, rooms, http, presenter, uiFeedback.
+docs/         Rules, architecture, and upcoming RL bot design.
 ```
 
 `index.html` contains the crawlable landing text and search/social metadata; `public/robots.txt` and `public/sitemap.xml` are the crawler files.
