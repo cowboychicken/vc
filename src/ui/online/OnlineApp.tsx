@@ -3,8 +3,7 @@ import { type Profile, type RoomInfo, formatRoomCode } from "../../net/protocol"
 import { CopyCode } from "../CopyCode";
 import { GameScreen } from "../GameScreen";
 import { Logo } from "../Logo";
-import { BombRow, BotLevelRow, MenuDialog, type MenuTab, PersonalRows } from "../Menu";
-import { ProfileEditor } from "../ProfileEditor";
+import { BombRow, BotLevelRow, MenuDialog, type MenuTab, PersonalRows, PublicTableRow } from "../Menu";
 import { PlayersContext, playersFromRoom } from "../players";
 import { RulesDialog } from "../Rules";
 import { BOT_TIMING, type Settings, rulesFromSettings } from "../settings";
@@ -86,20 +85,21 @@ export function OnlineApp({ intent, settings, onToggleDarkMode, onSettings, prof
   const players = playersFromRoom(room, seat);
   const isHost = room.host === seat;
   const closeMenu = () => setMenuOpen(false);
+  const updateProfile = (next: Profile) => {
+    onProfile(next);
+    handle.setProfile(next);
+  };
   const tabs: MenuTab[] = [
     {
-      id: "online",
-      label: "Online",
+      id: "table",
+      label: "Table",
       content: (
-        <OnlineTab
+        <TableTab
           room={room}
           seat={seat}
           profile={profile}
           isHost={isHost}
-          onProfile={(next) => {
-            onProfile(next);
-            handle.setProfile(next);
-          }}
+          onProfile={updateProfile}
           onKick={handle.kick}
           onLeave={leave}
         />
@@ -164,6 +164,11 @@ export function OnlineApp({ intent, settings, onToggleDarkMode, onSettings, prof
               <p role="status">Starting…</p>
             ) : (
               <>
+                {!isHost && (
+                  <p className="restart-note">
+                    Waiting for {room.seats[room.host]?.name ?? "the host"} to start…
+                  </p>
+                )}
                 {nextGameEndsAt !== null && <NextGameNotice endsAt={nextGameEndsAt} />}
                 {isHost && (
                   <button type="button" className="primary" onClick={handle.start} autoFocus>
@@ -205,7 +210,7 @@ function Message({
   );
 }
 
-function OnlineTab({
+function TableTab({
   room,
   seat,
   profile,
@@ -222,14 +227,27 @@ function OnlineTab({
   onKick: (seat: number) => void;
   onLeave: () => void;
 }) {
+  const inviteUrl = `${window.location.origin}/?room=${room.code}`;
+  const soloPrivate = room.visibility === "private" && room.seats.filter((s) => s.kind === "human").length <= 1;
+  const seatInfo = room.seats[seat]!;
+  const currentProfile: Profile = {
+    name: seatInfo.name,
+    color: seatInfo.color ?? profile.color,
+  };
+
   return (
     <div className="menu-body">
       <div className="room-code-row">
-        <span className="code-label">Room code</span>
+        <span className="code-label">
+          {room.visibility === "private" ? "Private room" : "Public room"} · code
+        </span>
         <CopyCode text={formatRoomCode(room.code)} label="Room code" className="room-code-big" testId="menu-room-code" />
+        <CopyCode text={inviteUrl} display="Copy invite link" label="Invite link" className="invite-link" />
+        {soloPrivate && (
+          <p className="note">Turn clock is paused until a friend joins.</p>
+        )}
       </div>
-      <ProfileEditor profile={profile} onSubmit={onProfile} />
-      <SeatList room={room} me={seat} onKick={isHost ? onKick : undefined} />
+      <SeatList room={room} me={seat} profile={currentProfile} onProfile={onProfile} onKick={isHost ? onKick : undefined} />
       <div className="menu-actions">
         <button type="button" onClick={onLeave}>
           Leave room
@@ -257,26 +275,34 @@ function SettingsTab({
 
   return (
     <div className="menu-body">
-      <BombRow
-        anything={room.settings.rules.bombsBeatAnything}
-        onChange={(bombsBeatAnything) => handle.setSettings({ rules: { ...room.settings.rules, bombsBeatAnything } })}
-        disabled={!isHost || playing}
-      />
-      <BotLevelRow
-        level={room.settings.botLevel}
-        onChange={(botLevel) => handle.setSettings({ botLevel })}
-        disabled={!isHost}
-      />
-      <p className="note">
-        {isHost
-          ? playing
-            ? "Rules can change between games. Bots can change any time."
-            : "You are the host, so these are yours to set."
-          : `Only ${room.seats[room.host]?.name ?? "the host"} can change the room's rules and bots.`}
-      </p>
+      <div className="menu-group">
+        <h3 className="menu-group-label">
+          Room{isHost ? " (you are host)" : ` (${room.seats[room.host]?.name ?? "host"} only)`}
+        </h3>
+        <PublicTableRow
+          visibility={room.visibility}
+          onChange={(visibility) => handle.setSettings({ visibility })}
+          disabled={!isHost}
+        />
+        <BombRow
+          anything={room.settings.rules.bombsBeatAnything}
+          onChange={(bombsBeatAnything) => handle.setSettings({ rules: { ...room.settings.rules, bombsBeatAnything } })}
+          disabled={!isHost || playing}
+        />
+        <BotLevelRow
+          level={room.settings.botLevel}
+          onChange={(botLevel) => handle.setSettings({ botLevel })}
+          disabled={!isHost}
+        />
+        {isHost && playing && (
+          <p className="note">Bomb rules update between games. Visibility and bots apply right away.</p>
+        )}
+      </div>
 
-      <PersonalRows settings={settings} onSettings={onSettings} />
-      <p className="note">Personal settings are saved on this device.</p>
+      <div className="menu-group">
+        <h3 className="menu-group-label">This device</h3>
+        <PersonalRows settings={settings} onSettings={onSettings} />
+      </div>
     </div>
   );
 }

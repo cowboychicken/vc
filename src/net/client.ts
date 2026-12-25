@@ -11,6 +11,7 @@ import {
   type KickRequest,
   type JoinResponse,
   type JoinRoomRequest,
+  type LobbySummary,
   type MoveRequest,
   PROTOCOL_VERSION,
   type Profile,
@@ -18,6 +19,7 @@ import {
   type QuickplayRequest,
   type QuickplayResponse,
   type RoomInfo,
+  type RoomVisibility,
   type SavedRoomToken,
   type SettingsRequest,
   type StartRequest,
@@ -70,8 +72,11 @@ async function request<T>(method: "GET" | "POST", path: string, { token, body, s
 
 const room = (code: string, action = "") => `/api/rooms/${code}${action ? `/${action}` : ""}`;
 
+export const fetchLobbySummary = (signal?: AbortSignal) =>
+  request<LobbySummary>("GET", "/api/rooms", { signal });
+
 export const createRoom = (profile: Profile, prefs: { rules: RuleOptions; botLevel: BotLevel }) =>
-  request<JoinResponse>("POST", "/api/rooms", { body: { ...profile, ...prefs } satisfies CreateRoomRequest });
+  request<JoinResponse>("POST", "/api/rooms", { body: { ...profile, ...prefs, visibility: "private" } satisfies CreateRoomRequest });
 
 export const quickplayRoom = (profile: Profile, prefs: { rules: RuleOptions; botLevel: BotLevel }, roomTokens: SavedRoomToken[]) =>
   request<QuickplayResponse>("POST", "/api/rooms/quickplay", { body: { ...profile, ...prefs, roomTokens } satisfies QuickplayRequest });
@@ -98,7 +103,7 @@ export const sendSettings = (
   code: string,
   token: string,
   since: number,
-  patch: { rules?: RuleOptions; botLevel?: BotLevel },
+  patch: { rules?: RuleOptions; botLevel?: BotLevel; visibility?: RoomVisibility },
 ) => request<UpdateResponse>("POST", room(code, "settings"), { token, body: { since, ...patch } satisfies SettingsRequest });
 
 export const sendProfile = (code: string, token: string, since: number, profile: Profile) =>

@@ -147,6 +147,33 @@ describe("room API", () => {
     }
   });
 
+  it("keeps private rooms out of Quick Play and reports public lobby summary", async () => {
+    const isolated = await start();
+    try {
+      expect((await call(isolated.base, "GET", "/api/rooms")).body).toEqual({ openTables: 0, playersOnline: 0 });
+      const priv = await call<JoinResponse>(isolated.base, "POST", "/api/rooms", { body: { ...ann, visibility: "private" } });
+      expect(priv.status).toBe(200);
+      expect(priv.body!.room.visibility).toBe("private");
+      expect((await call(isolated.base, "GET", "/api/rooms")).body).toEqual({ openTables: 0, playersOnline: 0 });
+
+      const qp = await call<JoinResponse & { created: boolean }>(isolated.base, "POST", "/api/rooms/quickplay", { body: bo });
+      expect(qp.body!.created).toBe(true);
+      expect(qp.body!.room.code).not.toBe(priv.body!.room.code);
+      expect(qp.body!.room.visibility).toBe("public");
+      expect((await call(isolated.base, "GET", "/api/rooms")).body).toEqual({ openTables: 1, playersOnline: 1 });
+
+      const opened = await call<UpdateResponse>(isolated.base, "POST", `/api/rooms/${priv.body!.room.code}/settings`, {
+        token: priv.body!.token,
+        body: { visibility: "public", since: -1 },
+      });
+      expect(opened.status).toBe(200);
+      expect(opened.body!.room.visibility).toBe("public");
+      expect((await call(isolated.base, "GET", "/api/rooms")).body).toEqual({ openTables: 2, playersOnline: 2 });
+    } finally {
+      await isolated.close();
+    }
+  });
+
   it("reclaims a saved Quick Play seat, including when the room is full", async () => {
     const isolated = await start();
     try {

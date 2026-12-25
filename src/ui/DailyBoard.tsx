@@ -114,7 +114,7 @@ export function DailyBoardDialog({ overview, onClose, onPlay }: Props) {
                 <span className="note">1st try counts</span>
               </div>
 
-              <div className="daily-box">
+              <div className="daily-summary">
                 {myAttempt ? (
                   <p>
                     <strong>Your official try:</strong>{" "}
@@ -192,7 +192,7 @@ export function DailyBoardDialog({ overview, onClose, onPlay }: Props) {
 
           {tab === "recent" && (
             <>
-              <div className="daily-box">
+              <div className="daily-summary">
                 <p>
                   {overview.daysSinceLastHumanWin === null
                     ? "No human has beaten a Daily Deal yet."

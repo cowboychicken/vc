@@ -2,7 +2,7 @@ import type { BotLevel } from "../bots";
 import { DECK_SIZE, type DailyGameSummary, type Move, type PlayerView, type RuleOptions } from "../engine";
 
 /** Bump when the wire format or game rules change in a way an old page can't cope with. */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const VERSION_HEADER = "x-vc13-version";
 
 export const NUM_SEATS = 4;
@@ -116,9 +116,16 @@ export interface RoomPlayerStats {
   present: boolean;
 }
 
+export type RoomVisibility = "public" | "private";
+
 export interface RoomSettings {
   rules: RuleOptions;
   botLevel: BotLevel;
+}
+
+export interface LobbySummary {
+  openTables: number;
+  playersOnline: number;
 }
 
 export interface RoomInfo {
@@ -126,6 +133,7 @@ export interface RoomInfo {
   /** Bumps on every change, so a client can ask "anything newer than this?". */
   rev: number;
   phase: Phase;
+  visibility: RoomVisibility;
   seats: SeatInfo[];
   host: number;
   settings: RoomSettings;
@@ -179,6 +187,7 @@ export interface CreateRoomRequest extends Profile {
   /** The creator's preferences, used until the host changes them. */
   rules?: RuleOptions;
   botLevel?: BotLevel;
+  visibility?: RoomVisibility;
 }
 export interface SavedRoomToken {
   code: string;
@@ -205,6 +214,7 @@ export type StartRequest = SinceRequest;
 export interface SettingsRequest extends SinceRequest {
   rules?: RuleOptions;
   botLevel?: BotLevel;
+  visibility?: RoomVisibility;
 }
 export interface ProfileRequest extends SinceRequest, Profile {}
 
@@ -359,6 +369,10 @@ export function parseRules(input: unknown): RuleOptions | null {
 
 export function parseBotLevel(input: unknown): BotLevel | null {
   return input === "easy" || input === "normal" || input === "hard" ? input : null;
+}
+
+export function parseVisibility(input: unknown): RoomVisibility | null {
+  return input === "public" || input === "private" ? input : null;
 }
 
 export function parseProfile(input: unknown): Profile | null {

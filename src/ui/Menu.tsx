@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Deal, type GameState, decodeDeal } from "../engine";
-import { normalizeRoomCode } from "../net/protocol";
+import { type RoomVisibility, normalizeRoomCode } from "../net/protocol";
 import type { OnlineIntent } from "./online/intent";
 import type { BotLevel, BotSpeed, Settings } from "./settings";
 
@@ -24,20 +24,24 @@ export function MenuDialog({ tabs, onClose }: { tabs: MenuTab[]; onClose: () => 
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog menu" role="dialog" aria-modal="true" aria-label="Menu">
         <div className="menu-head">
-          <div className="tabs" role="tablist">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab.id === t.id}
-                className={tab.id === t.id ? "on" : ""}
-                onClick={() => setTabId(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          {tabs.length === 1 ? (
+            <h2 className="menu-title">{tab.label}</h2>
+          ) : (
+            <div className="tabs" role="tablist">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab.id === t.id}
+                  className={tab.id === t.id ? "on" : ""}
+                  onClick={() => setTabId(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           <button type="button" className="close" aria-label="Close menu" onClick={onClose} autoFocus>
             ×
           </button>
@@ -269,6 +273,30 @@ const ON_OFF = [
   { value: "on", label: "On" },
   { value: "off", label: "Off" },
 ];
+
+export function PublicTableRow({
+  visibility,
+  onChange,
+  disabled,
+}: {
+  visibility: RoomVisibility;
+  onChange: (visibility: RoomVisibility) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Segmented<RoomVisibility>
+      label="Public table"
+      description="On lets Quick Play players fill open bot seats. Off keeps this table invite-only."
+      value={visibility}
+      options={[
+        { value: "public", label: "On" },
+        { value: "private", label: "Off" },
+      ]}
+      onChange={onChange}
+      disabled={disabled}
+    />
+  );
+}
 
 export function BombRow({
   anything,

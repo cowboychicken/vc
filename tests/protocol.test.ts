@@ -14,6 +14,7 @@ import {
   parseProfile,
   parseRules,
   parseSince,
+  parseVisibility,
   uniqueName,
 } from "../src/net/protocol";
 
@@ -141,6 +142,12 @@ describe("parsing untrusted input", () => {
     expect(parseBotLevel("normal")).toBe("normal");
     expect(parseBotLevel("hard")).toBe("hard");
     for (const bad of ["expert", "", null, 1, undefined]) expect(parseBotLevel(bad)).toBeNull();
+  });
+
+  it("parses room visibility strictly", () => {
+    expect(parseVisibility("public")).toBe("public");
+    expect(parseVisibility("private")).toBe("private");
+    for (const bad of ["open", "", null, 1, undefined]) expect(parseVisibility(bad)).toBeNull();
   });
 
   it("treats a bad since as the start", () => {

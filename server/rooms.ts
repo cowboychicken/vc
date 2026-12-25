@@ -16,6 +16,7 @@ import {
   type ColorId,
   type ErrorCode,
   type Frame,
+  type LobbySummary,
   NEXT_GAME_DELAY_MS,
   NUM_SEATS,
   type Phase,
@@ -23,6 +24,7 @@ import {
   ROOM_ALPHABET,
   ROOM_CODE_LENGTH,
   type RoomInfo,
+  type RoomVisibility,
   type SavedRoomToken,
   type UpdateResponse,
   botName,
@@ -90,6 +92,7 @@ interface Room {
   code: string;
   rev: number;
   phase: Phase;
+  visibility: RoomVisibility;
   seats: Seat[];
   host: number;
   rules: RuleOptions;
@@ -158,7 +161,10 @@ export class RoomManager {
 
   // --- Joining and leaving ---------------------------------------------------------------------
 
-  create(profile: Profile, prefs: { rules?: RuleOptions; botLevel?: BotLevel } = {}): { code: string; token: string } {
+  create(
+    profile: Profile,
+    prefs: { rules?: RuleOptions; botLevel?: BotLevel; visibility?: RoomVisibility } = {},
+  ): { code: string; token: string } {
     if (this.rooms.size >= this.maxRooms) {
       throw new RoomError(429, "rate_limited", "The server is full of rooms right now. Try again soon.");
     }
@@ -179,6 +185,7 @@ export class RoomManager {
       code,
       rev: 1,
       phase: "lobby",
+      visibility: prefs.visibility ?? "public",
       seats,
       host: 0,
       rules: prefs.rules ?? DEFAULT_RULES,
@@ -245,19 +252,38 @@ export class RoomManager {
     };
     participant.name = room.seats[free]!.name;
     if (room.phase === "playing") room.gameParticipants.add(participant.id);
+    this.armTurn(room);
     this.touch(room);
     return { token: newToken };
   }
 
-  /** Picks a random room with a present human and an available or reclaimable seat. */
+  /** Picks a public room with a present human and an available or reclaimable seat, filling fuller tables first. */
   randomJoinableRoom(saved: readonly SavedRoomToken[] = []): string | null {
     const candidates = [...this.rooms.values()].filter((room) => {
+      if (room.visibility !== "public") return false;
       const token = saved.find((entry) => entry.code === room.code)?.token;
       return !room.kickedTokens.has(token ?? "") &&
         room.seats.some((seat) => seat.kind === "human" && !this.isAway(seat)) &&
         (room.seats.some((seat) => seat.kind === "bot") || (token !== undefined && this.seatOf(room, token) >= 0));
     });
-    return candidates.length > 0 ? candidates[this.rand(candidates.length)]!.code : null;
+    if (candidates.length === 0) return null;
+    const presentCount = (room: Room) => room.seats.filter((seat) => seat.kind === "human" && !this.isAway(seat)).length;
+    const maxHumans = Math.max(...candidates.map(presentCount));
+    const top = candidates.filter((room) => presentCount(room) === maxHumans);
+    return top[this.rand(top.length)]!.code;
+  }
+
+  lobbySummary(): LobbySummary {
+    let openTables = 0;
+    let playersOnline = 0;
+    for (const room of this.rooms.values()) {
+      if (room.visibility !== "public") continue;
+      const presentHumans = room.seats.filter((seat) => seat.kind === "human" && !this.isAway(seat)).length;
+      if (presentHumans === 0) continue;
+      playersOnline += presentHumans;
+      if (room.seats.some((seat) => seat.kind === "bot")) openTables++;
+    }
+    return { openTables, playersOnline };
   }
 
   leave(code: string, token: string): void {
@@ -303,7 +329,11 @@ export class RoomManager {
 
   // --- Host actions ----------------------------------------------------------------------------
 
-  setSettings(code: string, token: string, patch: { rules?: RuleOptions; botLevel?: BotLevel }): void {
+  setSettings(
+    code: string,
+    token: string,
+    patch: { rules?: RuleOptions; botLevel?: BotLevel; visibility?: RoomVisibility },
+  ): void {
     const room = this.room(code);
     this.requireHost(room, this.auth(room, token));
     if (patch.rules !== undefined) {
@@ -311,6 +341,10 @@ export class RoomManager {
       room.rules = patch.rules;
     }
     if (patch.botLevel !== undefined) room.botLevel = patch.botLevel;
+    if (patch.visibility !== undefined) {
+      room.visibility = patch.visibility;
+      this.armTurn(room);
+    }
     this.touch(room);
   }
 
@@ -543,6 +577,10 @@ export class RoomManager {
       room.turn = null;
       return;
     }
+    if (room.visibility === "private" && room.seats.filter((s) => s.kind === "human").length <= 1) {
+      room.turn = null;
+      return;
+    }
     const seat = room.seats[game.turn]!;
     if (seat.kind !== "human") {
       room.turn = null;
@@ -604,6 +642,7 @@ export class RoomManager {
       code: room.code,
       rev: room.rev,
       phase: room.phase,
+      visibility: room.visibility,
       seats: room.seats.map((s, i) => ({
         kind: s.kind,
         playerId: s.playerId,

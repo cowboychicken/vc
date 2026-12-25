@@ -17,6 +17,7 @@ import {
   parseRoomTokens,
   parseRules,
   parseSince,
+  parseVisibility,
 } from "../src/net/protocol";
 import { DailyStore } from "./daily";
 import { RateLimiter } from "./limits";
@@ -186,8 +187,11 @@ export function createApi(options: ApiOptions = {}): Api {
       case "settings": {
         const rules = body.rules === undefined ? undefined : parseRules(body.rules);
         const botLevel = body.botLevel === undefined ? undefined : parseBotLevel(body.botLevel);
-        if (rules === null || botLevel === null) throw new RoomError(400, "bad_request", "Those settings aren't valid.");
-        manager.setSettings(code, token, { rules, botLevel });
+        const visibility = body.visibility === undefined ? undefined : parseVisibility(body.visibility);
+        if (rules === null || botLevel === null || visibility === null) {
+          throw new RoomError(400, "bad_request", "Those settings aren't valid.");
+        }
+        manager.setSettings(code, token, { rules, botLevel, visibility });
         break;
       }
       case "profile": {
@@ -257,6 +261,10 @@ export function createApi(options: ApiOptions = {}): Api {
       }
 
       if (parts.length === 1) {
+        if (req.method === "GET") {
+          send(res, 200, manager.lobbySummary());
+          return true;
+        }
         if (req.method !== "POST") throw new RoomError(404, "not_found", "Not found.");
         if (!creates.hit(clientAddress(req))) {
           throw new RoomError(429, "rate_limited", "You've created a lot of rooms. Wait a bit and try again.");
@@ -266,7 +274,9 @@ export function createApi(options: ApiOptions = {}): Api {
         if (!profile) throw new RoomError(400, "bad_request", "Pick a name and a colour.");
         const rules = body.rules === undefined ? undefined : (parseRules(body.rules) ?? undefined);
         const botLevel = body.botLevel === undefined ? undefined : (parseBotLevel(body.botLevel) ?? undefined);
-        const { code, token } = manager.create(profile, { rules, botLevel });
+        const visibility = body.visibility === undefined ? undefined : parseVisibility(body.visibility);
+        if (visibility === null) throw new RoomError(400, "bad_request", "That room visibility isn't valid.");
+        const { code, token } = manager.create(profile, { rules, botLevel, visibility });
         const created: JoinResponse = { ...manager.update(code, token, -1), token };
         send(res, 200, created);
         return true;
@@ -291,7 +301,7 @@ export function createApi(options: ApiOptions = {}): Api {
           if (!creates.hit(clientAddress(req))) {
             throw new RoomError(429, "rate_limited", "You've created a lot of rooms. Wait a bit and try again.");
           }
-          const { code, token } = manager.create(profile, { rules, botLevel });
+          const { code, token } = manager.create(profile, { rules, botLevel, visibility: "public" });
           manager.start(code, token);
           response = { ...manager.update(code, token, since), token, created: true };
         }

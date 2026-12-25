@@ -26,9 +26,9 @@ import "./game-presentation.css";
 const KEEPS_SELECTION = "button, a, input, .overlay";
 
 const HAND_SORTS: Record<HandSort, { next: HandSort; symbol: string; label: string }> = {
-  "rank-asc": { next: "rank-desc", symbol: "↑", label: "rank ascending" },
-  "rank-desc": { next: "suit", symbol: "↓", label: "rank descending" },
-  suit: { next: "rank-asc", symbol: "♠", label: "suit" },
+  "rank-asc": { next: "rank-desc", symbol: "3→2", label: "rank ascending" },
+  "rank-desc": { next: "suit", symbol: "2→3", label: "rank descending" },
+  suit: { next: "rank-asc", symbol: "♠♣", label: "suit" },
 };
 
 export function nextHandSort(order: HandSort): HandSort {

@@ -41,15 +41,27 @@ interface DailyRun {
   runId: number;
   dateKey: string;
   dealNumber: number;
+  retry: boolean;
   game: GameState;
 }
 
-function startDailyRun(dateKey: string, seed: number, dealNumber: number, runId: number): DailyRun {
+function startDailyRun(dateKey: string, seed: number, dealNumber: number, runId: number, retry = false): DailyRun {
   return {
     runId,
     dateKey,
     dealNumber,
+    retry,
     game: dailyGame(dateKey, seed),
+  };
+}
+
+export function dailyHeaderInfo(dateKey: string, isPractice: boolean, isRetry: boolean): {
+  record: string;
+  modeTag: "Practice" | "Retry" | null;
+} {
+  return {
+    record: `DAILY ${dateKey.slice(5)}`,
+    modeTag: isPractice ? "Practice" : isRetry ? "Retry" : null,
   };
 }
 
@@ -159,7 +171,7 @@ export function DailyGame({
     const nextSeed = overview?.date === nextDate ? overview.seed : dailySeed(nextDate);
     setSubmission(null);
     setRevealed(null);
-    setRun((cur) => startDailyRun(nextDate, nextSeed, cur.dealNumber + 1, cur.runId + 1));
+    setRun((cur) => startDailyRun(nextDate, nextSeed, cur.dealNumber + 1, cur.runId + 1, true));
   };
 
   const updateProfile = (next: Profile) => {
@@ -194,6 +206,7 @@ export function DailyGame({
     return `VC13.gg Daily ${run.dateKey}${tag} — ${outcome}${extras ? ` · ${extras}` : ""}`;
   }, [summary, submission, run.dateKey]);
 
+  const myAttempt = overview?.today.myAttempt;
   const closeMenu = () => setMenuOpen(false);
   const tabs: MenuTab[] = [
     {
@@ -206,8 +219,30 @@ export function DailyGame({
             <p className="note">
               Face {dailyBossName(1)}, {dailyBossName(2)}, and {dailyBossName(3)}. Bombs beat anything.
             </p>
+            {myAttempt && (
+              <p className="note">
+                Official try:{" "}
+                {myAttempt.won
+                  ? `Won in ${myAttempt.turns} plays`
+                  : `Lost to ${dailyBossName(myAttempt.winnerSeat)} (${myAttempt.cardsLeft} left)`}
+                .
+              </p>
+            )}
+          </div>
+          <div className="menu-group">
+            <h3 className="menu-group-label">You</h3>
+            <ProfileEditor profile={profile} onSubmit={updateProfile} />
           </div>
           <div className="menu-actions">
+            <button
+              type="button"
+              onClick={() => {
+                closeMenu();
+                retryDeal();
+              }}
+            >
+              {myAttempt ? "Practice retry" : "Restart deal"}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -225,33 +260,24 @@ export function DailyGame({
       ),
     },
     {
-      id: "profile",
-      label: "Profile",
-      content: (
-        <div className="menu-body">
-          <ProfileEditor profile={profile} onSubmit={updateProfile} />
-          <p className="note">Your name and colour appear on the Daily Deal board.</p>
-        </div>
-      ),
-    },
-    {
       id: "settings",
       label: "Settings",
       content: (
         <div className="menu-body">
-          <PersonalRows settings={settings} onSettings={onSettings} />
-          <p className="note">Saved on this device.</p>
+          <div className="menu-group">
+            <h3 className="menu-group-label">This device</h3>
+            <PersonalRows settings={settings} onSettings={onSettings} />
+          </div>
         </div>
       ),
     },
   ];
 
-  const myAttempt = overview?.today.myAttempt;
-  const headerRecord = myAttempt
-    ? myAttempt.won
-      ? "Daily: Won"
-      : "Daily: Practice"
-    : "Daily: Official";
+  const { record: headerRecord, modeTag: dailyModeTag } = dailyHeaderInfo(
+    run.dateKey,
+    isPracticeBadge,
+    run.retry,
+  );
 
   return (
     <PlayersContext.Provider value={DAILY_PLAYERS}>
@@ -266,6 +292,7 @@ export function DailyGame({
             type="button"
             className="room-stats-trigger"
             data-testid="record"
+            title="Open Daily Board"
             onClick={() => setBoardOpen(true)}
           >
             {headerRecord}
@@ -278,7 +305,7 @@ export function DailyGame({
         onMove={handleMove}
         onOpenMenu={() => setMenuOpen(true)}
         onOpenRules={() => setRulesOpen(true)}
-        headerCenter={<span>DAILY {run.dateKey.slice(5)}</span>}
+        headerCenter={dailyModeTag ? <span className="daily-badge">{dailyModeTag}</span> : undefined}
         gameOverActions={
           <>
             {summary && (

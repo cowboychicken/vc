@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchDaily } from "../net/client";
-import type { DailyOverview } from "../net/protocol";
+import { fetchDaily, fetchLobbySummary } from "../net/client";
+import type { DailyOverview, LobbySummary } from "../net/protocol";
 import { ToastHost } from "./CopyCode";
 import { DailyBoardDialog } from "./DailyBoard";
 import { DailyGame } from "./DailyGame";
@@ -30,6 +30,7 @@ export default function App() {
   const [profile, setProfile] = useState(loadProfile);
   const [playerToken] = useState(loadPlayerToken);
   const [dailyOverview, setDailyOverview] = useState<DailyOverview | null>(null);
+  const [lobbySummary, setLobbySummary] = useState<LobbySummary | null>(null);
   const [dailyActive, setDailyActive] = useState(false);
   const [dailyBoardOpen, setDailyBoardOpen] = useState(false);
 
@@ -57,6 +58,11 @@ export default function App() {
       })
       .catch(() => {
         // Offline or server unavailable; landing page still renders cleanly.
+      });
+    fetchLobbySummary(controller.signal)
+      .then(setLobbySummary)
+      .catch(() => {
+        // Ignore offline/unavailable status summary.
       });
     return () => controller.abort();
   }, [online, dailyActive, playerToken]);
@@ -116,6 +122,11 @@ export default function App() {
         }}
         onOpenDailyBoard={() => setDailyBoardOpen(true)}
         dailyOverview={dailyOverview}
+        lobbySummary={lobbySummary}
+        profile={profile}
+        onProfile={updateProfile}
+        settings={settings}
+        onSettings={updateSettings}
       />
       {dailyBoardOpen && dailyOverview && (
         <DailyBoardDialog

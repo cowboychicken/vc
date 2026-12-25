@@ -136,6 +136,24 @@ describe("creating and joining", () => {
     expect(manager.randomJoinableRoom(saved)).toBe(second.code);
   });
 
+  it("excludes private rooms from Quick Play and lobby counts, and fills fuller public rooms first", () => {
+    const { manager } = setup();
+    const priv = manager.create(ann, { visibility: "private" });
+    expect(manager.randomJoinableRoom()).toBeNull();
+    expect(manager.lobbySummary()).toEqual({ openTables: 0, playersOnline: 0 });
+
+    const oneHuman = manager.create(ann, { visibility: "public" });
+    const twoHumans = manager.create(bo, { visibility: "public" });
+    manager.join(twoHumans.code, { name: "Cy", color: "green" });
+    expect(manager.randomJoinableRoom()).toBe(twoHumans.code);
+    expect(manager.lobbySummary()).toEqual({ openTables: 2, playersOnline: 3 });
+
+    manager.setSettings(priv.code, priv.token, { visibility: "public" });
+    expect(manager.lobbySummary()).toEqual({ openTables: 3, playersOnline: 4 });
+    expect(manager.randomJoinableRoom()).toBe(twoHumans.code);
+    expect(oneHuman.code).not.toBe(twoHumans.code);
+  });
+
   it("caps the number of rooms", () => {
     const { manager } = setup({ maxRooms: 2 });
     manager.create(ann);
@@ -701,6 +719,20 @@ describe("turn timer", () => {
     const room = manager.update(code, guest.token, -1).room;
     expect(room.seats[0]).toMatchObject({ kind: "bot", strikes: 0 });
     expect(manager.join(code, ann, token).token).toBe(token);
+  });
+
+  it("pauses the turn timer when solo in a private room and arms it once another player joins", () => {
+    const { manager, clock } = timed();
+    const { code, token } = manager.create(ann, { visibility: "private" });
+    manager.start(code, token, encodeDeal({ seed: HOST_OPENS }));
+    expect(manager.update(code, token, -1).room.turn).toBeNull();
+
+    clock.t += 60_000;
+    manager.sweep();
+    expect(manager.update(code, token, -1).room.seats[0]!.strikes).toBe(0);
+
+    manager.join(code, bo);
+    expect(manager.update(code, token, -1).room.turn).toMatchObject({ seat: 0, endsInMs: 10_000 });
   });
 });
 

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { type PlayerView, newGame, viewFor } from "../src/engine";
 import { Entry, Felt, Opponent } from "../src/ui/Board";
+import { dailyHeaderInfo } from "../src/ui/DailyGame";
 import { GameScreen, nextHandSort } from "../src/ui/GameScreen";
 import { LOCAL_PLAYERS, PlayersContext } from "../src/ui/players";
 import { NextGameNotice, nextGameSeconds } from "../src/ui/online/TurnClock";
@@ -130,5 +131,38 @@ describe("game text", () => {
     expect(renderScreen(current, "dealing")).not.toContain('class="turn-indicator"');
     expect(renderScreen(current, "intro")).not.toContain('class="turn-indicator"');
     expect(renderScreen({ ...current, winner: 1 })).not.toContain('class="turn-indicator"');
+  });
+});
+
+describe("daily game header", () => {
+  it("shows DAILY MM-DD instead of Daily: Official and indicates Practice or Retry when relevant", () => {
+    const official = dailyHeaderInfo("2026-12-25", false, false);
+    expect(official).toEqual({ record: "DAILY 12-25", modeTag: null });
+
+    const retry = dailyHeaderInfo("2026-12-25", false, true);
+    expect(retry).toEqual({ record: "DAILY 12-25", modeTag: "Retry" });
+
+    const practice = dailyHeaderInfo("2026-12-25", true, true);
+    expect(practice).toEqual({ record: "DAILY 12-25", modeTag: "Practice" });
+
+    const markup = renderToStaticMarkup(createElement(GameScreen, {
+      view: view(),
+      turnShown: true,
+      settings: DEFAULT_SETTINGS,
+      onSettings: () => {},
+      record: practice.record,
+      recordContent: createElement("button", { type: "button", className: "room-stats-trigger" }, practice.record),
+      headerCenter: createElement("span", { className: "daily-badge" }, practice.modeTag),
+      opening: { phase: "ready", dealt: 52 },
+      reducedMotion: true,
+      dealCode: null,
+      onMove: () => {},
+      onOpenMenu: () => {},
+      onOpenRules: () => {},
+      gameOverActions: null,
+    }));
+    expect(markup).toContain(">DAILY 12-25</button>");
+    expect(markup).not.toContain("Daily: Official");
+    expect(markup).toContain('<span class="daily-badge">Practice</span>');
   });
 });

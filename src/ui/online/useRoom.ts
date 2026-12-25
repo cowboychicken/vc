@@ -15,7 +15,7 @@ import {
   startGame,
 } from "../../net/client";
 import { type PresenterState, type Timing, initialPresenter, nextStep, presenterReducer } from "../../net/presenter";
-import { POLL_SECONDS, type JoinResponse, type Profile, type RoomInfo, type UpdateResponse } from "../../net/protocol";
+import { POLL_SECONDS, type JoinResponse, type Profile, type RoomInfo, type RoomVisibility, type UpdateResponse } from "../../net/protocol";
 import type { OnlineIntent } from "./intent";
 import { type DealPresentation, useDealPresentation, useReducedMotion } from "../dealPresentation";
 import { setAddress } from "../url";
@@ -42,7 +42,7 @@ export interface RoomHandle {
   reducedMotion: boolean;
   move: (move: Move) => void;
   start: () => void;
-  setSettings: (patch: { rules?: RuleOptions; botLevel?: BotLevel }) => void;
+  setSettings: (patch: { rules?: RuleOptions; botLevel?: BotLevel; visibility?: RoomVisibility }) => void;
   setProfile: (profile: Profile) => void;
   kick: (seat: number) => void;
   /** Gives up the seat and stops polling. Resolves once the server has been told. */
