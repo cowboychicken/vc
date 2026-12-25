@@ -2,13 +2,13 @@ import type { BotLevel } from "../bots";
 import { DECK_SIZE, type Move, type PlayerView, type RuleOptions } from "../engine";
 
 /** Bump when the wire format or game rules change in a way an old page can't cope with. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 export const VERSION_HEADER = "x-vc13-version";
 
 export const NUM_SEATS = 4;
 export const MAX_NAME_LENGTH = 12;
 export const POLL_SECONDS = 2;
-export const NEXT_GAME_DELAY_MS = 20_000;
+export const NEXT_GAME_DELAY_MS = 25_000;
 export const MAX_SAVED_ROOMS = 6;
 
 // --- Names and colours -------------------------------------------------------------------------
@@ -134,6 +134,8 @@ export interface RoomInfo {
   dealCode: string | null;
   /** Whose turn is being timed, or null when a bot is up or nobody is playing. */
   turn: TurnInfo | null;
+  /** Milliseconds until the next game at response time, or null outside the finished phase. */
+  nextGameInMs: number | null;
   /** Timed-out turns a player may have before losing the seat. */
   maxStrikes: number;
 }

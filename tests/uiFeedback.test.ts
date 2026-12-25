@@ -5,6 +5,7 @@ import { type PlayerView, newGame, viewFor } from "../src/engine";
 import { Entry, Felt, Opponent } from "../src/ui/Board";
 import { GameScreen, nextHandSort } from "../src/ui/GameScreen";
 import { LOCAL_PLAYERS, PlayersContext } from "../src/ui/players";
+import { NextGameNotice, nextGameSeconds } from "../src/ui/online/TurnClock";
 import { DEFAULT_SETTINGS } from "../src/ui/settings";
 import { combo, cs } from "./helpers";
 
@@ -76,6 +77,21 @@ describe("game text", () => {
     expect(play).toContain("3♠ 3♣");
     expect(play).not.toContain("played");
     expect(pass).toContain("passed");
+  });
+
+  describe("next game countdown", () => {
+    it("appears only for the final ten seconds and stops at zero", () => {
+      expect(nextGameSeconds(25_000, 14_999)).toBeNull();
+      expect(nextGameSeconds(25_000, 15_000)).toBe(10);
+      expect(nextGameSeconds(25_000, 24_001)).toBe(1);
+      expect(nextGameSeconds(25_000, 25_000)).toBe(0);
+      expect(nextGameSeconds(25_000, 30_000)).toBe(0);
+    });
+
+    it("shows a countdown for a player joining near the deadline", () => {
+      const markup = renderToStaticMarkup(createElement(NextGameNotice, { endsAt: Date.now() + 5_000 }));
+      expect(markup).toContain("Next game starts in 5 seconds.");
+    });
   });
 
   it("shows only the combination label above the table cards", () => {

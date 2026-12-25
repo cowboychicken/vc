@@ -1,8 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import type { RoomInfo } from "../../net/protocol";
+import { NEXT_GAME_DELAY_MS, type RoomInfo } from "../../net/protocol";
 
 /** The countdown stays hidden until this many seconds are left. */
 const VISIBLE_SECONDS = 10;
+
+export function nextGameSeconds(endsAt: number, now: number): number | null {
+  const seconds = Math.ceil(Math.max(0, endsAt - now) / 1000);
+  return seconds <= VISIBLE_SECONDS ? seconds : null;
+}
+
+export function NextGameNotice({ endsAt }: { endsAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  const seconds = nextGameSeconds(endsAt, now);
+  return (
+    <p className="restart-note" aria-live="off">
+      {seconds === null ? `Next game starts automatically ${NEXT_GAME_DELAY_MS / 1000} seconds after the game ends.` :
+        seconds === 0 ? "Starting next game…" : `Next game starts in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`}
+    </p>
+  );
+}
 
 /** Counts down the seconds a player has left to move. The server decides when time is really up. */
 function Countdown({ endsAt }: { endsAt: number }) {

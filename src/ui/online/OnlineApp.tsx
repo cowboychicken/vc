@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from "react";
-import { NEXT_GAME_DELAY_MS, type Profile, type RoomInfo, formatRoomCode } from "../../net/protocol";
+import { type Profile, type RoomInfo, formatRoomCode } from "../../net/protocol";
 import { CopyCode } from "../CopyCode";
 import { GameScreen } from "../GameScreen";
 import { Logo } from "../Logo";
@@ -11,7 +11,7 @@ import { BOT_TIMING, type Settings, rulesFromSettings } from "../settings";
 import type { OnlineIntent } from "./intent";
 import { SeatList } from "./parts";
 import { RoomStats } from "./RoomStats";
-import { StrikeNotice, TurnClock } from "./TurnClock";
+import { NextGameNotice, StrikeNotice, TurnClock } from "./TurnClock";
 import { type RoomHandle, useRoom } from "./useRoom";
 
 interface Props {
@@ -38,6 +38,10 @@ export function OnlineApp({ intent, settings, onToggleDarkMode, onSettings, prof
   // The server says how long is left as of its answer, so fix the deadline when the answer arrives. The clock
   // itself only mounts later, once earlier moves have played out, and would otherwise run late by that long.
   const turnEndsAt = useMemo(() => Date.now() + (room?.turn?.endsInMs ?? 0), [room]);
+  const nextGameEndsAt = useMemo(
+    () => room?.nextGameInMs == null ? null : Date.now() + room.nextGameInMs,
+    [room],
+  );
 
   const leave = async () => {
     await handle.leave();
@@ -160,9 +164,7 @@ export function OnlineApp({ intent, settings, onToggleDarkMode, onSettings, prof
               <p role="status">Starting…</p>
             ) : (
               <>
-                <p className="restart-note" role="status">
-                  Next game starts automatically {NEXT_GAME_DELAY_MS / 1000} seconds after the game ends.
-                </p>
+                {nextGameEndsAt !== null && <NextGameNotice endsAt={nextGameEndsAt} />}
                 {isHost && (
                   <button type="button" className="primary" onClick={handle.start} autoFocus>
                     Start next game

@@ -344,7 +344,7 @@ describe("room API", () => {
     expect(next.body!.room.phase === "playing" || next.body!.room.phase === "over").toBe(true);
   });
 
-  it("deals a new game to a Quick Play joiner in a finished room after 20 seconds", async () => {
+  it("deals a new game to a Quick Play joiner in a finished room after 25 seconds", async () => {
     let now = 1_000_000;
     let instantSeed = 0;
     while (newGame({ seed: instantSeed }).winner === null) instantSeed++;
@@ -359,10 +359,10 @@ describe("room API", () => {
     manager.start(code, token, encodeDeal({ seed: instantSeed }));
     const isolated = await start({ manager, now: () => now });
     try {
-      now += 19_999;
+      now += 24_999;
       const joined = await call<JoinResponse & { created: boolean }>(isolated.base, "POST", "/api/rooms/quickplay", { body: bo });
       expect(joined.status).toBe(200);
-      expect(joined.body).toMatchObject({ created: false, room: { code, phase: "over" } });
+      expect(joined.body).toMatchObject({ created: false, room: { code, phase: "over", nextGameInMs: 1 } });
       const guest = joined.body!;
       const since = guest.frames[guest.frames.length - 1]!.n;
       expect(manager.sweep()).not.toContain(code);

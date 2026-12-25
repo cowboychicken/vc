@@ -615,6 +615,7 @@ export class RoomManager {
       })),
       maxStrikes: this.maxStrikes,
       turn: room.turn ? { seat: room.turn.seat, endsInMs: Math.max(0, room.turn.deadline - this.now()), limitMs: this.turnMs } : null,
+      nextGameInMs: room.nextGameAt === null ? null : Math.max(0, room.nextGameAt - this.now()),
       host: room.host,
       settings: { rules: room.rules, botLevel: room.botLevel },
       games: room.games,
