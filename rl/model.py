@@ -7,7 +7,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from env import ACTION_DIM, STATE_DIM
+from env import ACTION_DIM, CRITIC_DIM, STATE_DIM
 
 
 def make_activation(name: str) -> nn.Module:
@@ -51,13 +51,17 @@ class CandidateActorCritic(nn.Module):
         self,
         state_dim: int = STATE_DIM,
         action_dim: int = ACTION_DIM,
+        critic_dim: int = CRITIC_DIM,
         hidden_dim: int = 128,
+        critic_hidden_dim: int = 256,
         activation: str = "tanh",
     ) -> None:
         super().__init__()
         self.state_dim = state_dim
         self.action_dim = action_dim
+        self.critic_dim = critic_dim
         self.hidden_dim = hidden_dim
+        self.critic_hidden_dim = critic_hidden_dim
         self.activation_name = activation
         self.act = make_activation(activation)
 
@@ -69,12 +73,13 @@ class CandidateActorCritic(nn.Module):
         self.fc2 = ortho_init(nn.Linear(hidden_dim, hidden_dim), gain=gain)
         self.out = ortho_init(nn.Linear(hidden_dim, 1), gain=0.01)
 
+        # Asymmetric Critic: sees full hidden state during training only (never exported).
         self.critic = nn.Sequential(
-            ortho_init(nn.Linear(state_dim, hidden_dim), gain=gain),
+            ortho_init(nn.Linear(critic_dim, critic_hidden_dim), gain=gain),
             make_activation(activation),
-            ortho_init(nn.Linear(hidden_dim, hidden_dim), gain=gain),
+            ortho_init(nn.Linear(critic_hidden_dim, critic_hidden_dim), gain=gain),
             make_activation(activation),
-            ortho_init(nn.Linear(hidden_dim, 1), gain=1.0),
+            ortho_init(nn.Linear(critic_hidden_dim, 1), gain=1.0),
         )
 
     def actor_padded_logits(
@@ -101,12 +106,13 @@ class CandidateActorCritic(nn.Module):
         padded[mask] = flat_logits
         return padded, mask
 
-    def value(self, states: torch.Tensor) -> torch.Tensor:
-        return self.critic(states).squeeze(-1)
+    def value(self, critic_states: torch.Tensor) -> torch.Tensor:
+        return self.critic(critic_states).squeeze(-1)
 
     def step_policy(
         self,
         states: torch.Tensor,
+        critic_states: torch.Tensor,
         actions_list: list[np.ndarray],
         deterministic: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -123,12 +129,13 @@ class CandidateActorCritic(nn.Module):
             chosen = torch.multinomial(probs, num_samples=1).squeeze(-1)
 
         chosen_log_prob = log_probs.gather(1, chosen.unsqueeze(1)).squeeze(1)
-        values = self.value(states)
+        values = self.value(critic_states)
         return chosen, chosen_log_prob, values
 
     def evaluate_actions(
         self,
         states: torch.Tensor,
+        critic_states: torch.Tensor,
         actions_list: list[np.ndarray],
         chosen: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -141,16 +148,16 @@ class CandidateActorCritic(nn.Module):
 
         chosen_log_prob = log_probs.gather(1, chosen.unsqueeze(1)).squeeze(1)
         entropy = -(probs * log_probs.masked_fill(~mask, 0.0)).sum(dim=-1)
-        values = self.value(states)
+        values = self.value(critic_states)
         return chosen_log_prob, entropy, values
 
     def export_weights_dict(self) -> dict[str, Any]:
         """Exports actor weights in the exact JSON schema expected by src/bots/mlp.ts."""
         def mat(t: torch.Tensor) -> list[list[float]]:
-            return [[round(float(v), 6) for v in row] for row in t.detach().cpu()]
+            return [[round(float(v), 4) for v in row] for row in t.detach().cpu()]
 
         def vec(t: torch.Tensor) -> list[float]:
-            return [round(float(v), 6) for v in t.detach().cpu()]
+            return [round(float(v), 4) for v in t.detach().cpu()]
 
         return {
             "version": 1,

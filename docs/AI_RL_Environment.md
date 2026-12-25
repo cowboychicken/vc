@@ -6,14 +6,14 @@
 
 Instead of re-implementing Tiến Lên rules in Python, training runs against the **exact TypeScript engine** via a lightweight Node simulation bridge:
 
-- **Feature encoder ([src/bots/features.ts](../src/bots/features.ts)):** Pure TypeScript functions `encodeState(view)` (`STATE_DIM = 180`) and `encodeMoves(view, legal)` (`ACTION_DIM = 67`) that read only a `PlayerView`.
-- **Pure-TS inference ([src/bots/mlp.ts](../src/bots/mlp.ts)):** `createMlpBot(name, weights)` runs exported JSON weights (`MlpPolicyWeights`) with zero external runtime dependencies and implements the standard `Bot` interface (`src/bots/types.ts`).
-- **Node bridge ([rl/bridge.ts](../rl/bridge.ts)):** Bundled with `npm run rl:build-bridge` into `rl/dist/bridge.mjs`. Runs `N` games in parallel, auto-advances opponent seats and forced 1-move turns inside Node, and talks to Python over stdin/stdout NDJSON.
-- **Python trainer ([rl/train_ppo.py](../rl/train_ppo.py)) & evaluator ([rl/eval.py](../rl/eval.py)):** PyTorch Actor-Critic (`CandidateActorCritic` in [rl/model.py](../rl/model.py)) trained with PPO and variable-action candidate scoring. Automatically uses CUDA when available (`--device auto`) or CPU otherwise.
+- **Feature encoder ([src/bots/features.ts](../src/bots/features.ts)):** Pure TypeScript functions `encodeState(view)` (`STATE_DIM = 196`) and `encodeMoves(view, legal)` (`ACTION_DIM = 77`) that read only a `PlayerView`.
+- **Pure-TS inference ([src/bots/mlp.ts](../src/bots/mlp.ts)):** `createMlpBot(name, weights)` compiles exported JSON weights (`MlpPolicyWeights`) into `Float32Array` buffers with zero external runtime dependencies and implements the standard `Bot` interface (`src/bots/types.ts`).
+- **Node bridge ([rl/bridge.ts](../rl/bridge.ts)):** Bundled with `npm run rl:build-bridge` into `rl/dist/bridge.mjs`. Runs `N` games in parallel (mixing Game 1 `3♠` openings and Game 2+ free-lead openings), auto-advances opponent seats and forced 1-move turns inside Node, and talks to Python over stdin/stdout NDJSON.
+- **Python trainer ([rl/train_ppo.py](../rl/train_ppo.py)) & evaluator ([rl/eval.py](../rl/eval.py)):** PyTorch Actor-Critic (`CandidateActorCritic` in [rl/model.py](../rl/model.py)) with a `128`-wide `PlayerView` Actor paired with a `256`-wide **Asymmetric Critic** (`CRITIC_DIM = 364`, training-only hidden-card view) trained with PPO and variable-action candidate scoring. Automatically uses CUDA when available (`--device auto`) or CPU otherwise.
 
 ## 2. Observation & Action Encoding
 
-### State vector (`STATE_DIM = 180`)
+### State vector (`STATE_DIM = 196`)
 Built strictly from `PlayerView` (`src/engine/game.ts`), never reading other players' hidden hands:
 
 - `[0..52)`: own hand (52-card binary vector)
@@ -29,8 +29,22 @@ Built strictly from `PlayerView` (`src/engine/game.ts`), never reading other pla
 - `[177]`: `view.openingRequired` (3♠ lead constraint)
 - `[178]`: `view.rules.bombsBeatAnything`
 - `[179]`: leading flag (`view.table === null`)
+- `[180..183)`: opponent has `<= 2` cards left flags (`+1, +2, +3`)
+- `[183]`: smallest opponent hand size `/ 13`
+- `[184]`: active (non-passed) opponents `/ 3`
+- `[185]`: unseen 2s `/ 4`
+- `[186]`: unseen Aces `/ 4`
+- `[187]`: highest unseen rank `/ 12`
+- `[188]`: unseen quad threats (ranks with all 4 cards unseen) `/ 13`
+- `[189]`: own 2s `/ 4`
+- `[190]`: own hand contains a bomb flag
+- `[191]`: table holder hand size `/ 13` (`0` when leading)
+- `[192]`: next active (non-passed) opponent hand size `/ 13`
+- `[193]`: unseen `3+` pair-run bomb threat flag
+- `[194]`: unseen `4+` pair-run bomb threat flag
+- `[195]`: fraction of opponents who passed in current trick
 
-### Candidate-move vector (`ACTION_DIM = 67`)
+### Candidate-move vector (`ACTION_DIM = 77`)
 In Tiến Lên Miền Nam, enumerating every possible combination across 52 cards produces a huge discrete table. Instead, the policy uses **candidate-move scoring**: each legal move returned by `legalMovesForView(view)` is encoded alongside the state, scored by a factored actor network (`stateProj(s) + actionProj(a)` -> hidden layers -> 1 logit), and sampled via softmax during training (argmax at inference). This guarantees 100% legal moves.
 
 Each candidate move vector has:
@@ -45,13 +59,23 @@ Each candidate move vector has:
 - `[64]`: `chopsTwo` (bombing a 2 / pair of 2s / triple of 2s)
 - `[65]`: `usesTwo`
 - `[66]`: `breaksRankGroup` (fraction of cards that split a held pair/triple/quad)
+- `[67]`: `isBossPlay` (unbeatable by same combo kind/size given unseen cards)
+- `[68]`: remaining cards in hand after move `/ 13`
+- `[69]`: remaining 2s in hand after move `/ 4`
+- `[70]`: `leavesOneCombo` (remaining hand forms a single valid combo — 2-turn out)
+- `[71]`: `leavesIsolatedSingles` fraction (stranded non-2 singletons left in hand)
+- `[72]`: `beatsTableMargin` (normalized strength gap over table combo, `0` when leading)
+- `[73]`: `remainingEstimatedTurns / 13` (greedy combo partition of remaining hand)
+- `[74]`: `remainingLowestRank / 11` (weakest non-2 rank remaining; `1` if only 2s, `0` if empty)
+- `[75]`: `remainingControlCount / 4` (`2`s + bombs + high Aces remaining after move)
+- `[76]`: `twoAtBombRisk` (plays `2`s under `standard` rules while an unseen choppable bomb threat exists)
 
 ## 3. Reward Function
 
-Implemented in [rl/bridge.ts](../rl/bridge.ts) (`terminalReward`):
-- **Intermediate steps:** `0.0` (episodes typically take ~10–15 agent decisions, so credit assignment is short).
-- **Win (`winner === agentSeat`):** `+1.0`.
-- **Loss:** `-0.2 - 0.03 * remainingCards - 0.15 * remainingTwos` (discourages hoarding cards or getting stuck holding 2s).
+Implemented in [rl/bridge.ts](../rl/bridge.ts) (`terminalReward`), using a two-stage schedule:
+- **Intermediate steps:** `0.0`.
+- **Stage 0–1 (`rewardMode = "shaped"`):** `+1.0` win; `-0.2 - 0.03 * remainingCards - 0.08 * remainingTwos` loss (teaches fast card-shedding early).
+- **Stage 2 (`rewardMode = "winloss"`):** `+1.0` win; `-1/3` loss (pure win/loss so the bot takes calculated risks and holds `2`s/bombs when winning requires it).
 
 ## 4. Setup & Running Training
 

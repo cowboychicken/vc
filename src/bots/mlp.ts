@@ -17,54 +17,117 @@ export interface MlpPolicyWeights {
   layers: readonly Required<LinearLayer>[];
 }
 
-function activate(x: number, kind: "relu" | "tanh"): number {
-  return kind === "tanh" ? Math.tanh(x) : x > 0 ? x : 0;
+interface CompiledLayer {
+  outDim: number;
+  inDim: number;
+  weights: Float32Array;
+  bias: Float32Array | null;
 }
 
-function linear(input: readonly number[], layer: LinearLayer): number[] {
-  const out = new Array<number>(layer.weight.length);
-  for (let i = 0; i < layer.weight.length; i++) {
+interface CompiledPolicy {
+  hiddenDim: number;
+  useTanh: boolean;
+  stateProj: CompiledLayer;
+  actionProj: CompiledLayer;
+  layers: CompiledLayer[];
+  stateEmb: Float32Array;
+  bufA: Float32Array;
+  bufB: Float32Array;
+}
+
+function compileLayer(layer: LinearLayer): CompiledLayer {
+  const outDim = layer.weight.length;
+  const inDim = outDim > 0 ? layer.weight[0]!.length : 0;
+  const weights = new Float32Array(outDim * inDim);
+  for (let i = 0; i < outDim; i++) {
     const row = layer.weight[i]!;
-    let sum = layer.bias ? layer.bias[i]! : 0;
-    for (let j = 0; j < input.length; j++) {
-      sum += row[j]! * input[j]!;
+    const base = i * inDim;
+    for (let j = 0; j < inDim; j++) {
+      weights[base + j] = row[j]!;
+    }
+  }
+  const bias = layer.bias ? Float32Array.from(layer.bias) : null;
+  return { outDim, inDim, weights, bias };
+}
+
+function compilePolicy(weights: MlpPolicyWeights): CompiledPolicy {
+  return {
+    hiddenDim: weights.hiddenDim,
+    useTanh: weights.activation === "tanh",
+    stateProj: compileLayer(weights.stateProj),
+    actionProj: compileLayer(weights.actionProj),
+    layers: weights.layers.map(compileLayer),
+    stateEmb: new Float32Array(weights.hiddenDim),
+    bufA: new Float32Array(weights.hiddenDim),
+    bufB: new Float32Array(weights.hiddenDim),
+  };
+}
+
+function matVecInto(input: ArrayLike<number>, layer: CompiledLayer, out: Float32Array): void {
+  const { outDim, inDim, weights, bias } = layer;
+  for (let i = 0; i < outDim; i++) {
+    let sum = bias ? bias[i]! : 0;
+    const base = i * inDim;
+    for (let j = 0; j < inDim; j++) {
+      sum += weights[base + j]! * input[j]!;
     }
     out[i] = sum;
   }
-  return out;
 }
 
-/** Scores every legal move with a factored state+action MLP and returns the highest-scoring move. */
+function scoreCompiled(
+  policy: CompiledPolicy,
+  stateVec: readonly number[],
+  actionVecs: readonly (readonly number[])[],
+): number[] {
+  const { hiddenDim, useTanh, stateProj, actionProj, layers, stateEmb, bufA, bufB } = policy;
+  matVecInto(stateVec, stateProj, stateEmb);
+  const scores = new Array<number>(actionVecs.length);
+  const numLayers = layers.length;
+
+  for (let m = 0; m < actionVecs.length; m++) {
+    matVecInto(actionVecs[m]!, actionProj, bufA);
+    for (let i = 0; i < hiddenDim; i++) {
+      const x = stateEmb[i]! + bufA[i]!;
+      bufA[i] = useTanh ? Math.tanh(x) : x > 0 ? x : 0;
+    }
+    let cur = bufA;
+    let next = bufB;
+    for (let l = 0; l < numLayers; l++) {
+      const layer = layers[l]!;
+      matVecInto(cur, layer, next);
+      if (l < numLayers - 1) {
+        const outDim = layer.outDim;
+        for (let i = 0; i < outDim; i++) {
+          const x = next[i]!;
+          next[i] = useTanh ? Math.tanh(x) : x > 0 ? x : 0;
+        }
+      }
+      const tmp = cur;
+      cur = next;
+      next = tmp;
+    }
+    scores[m] = cur[0]!;
+  }
+  return scores;
+}
+
+/** Scores every legal move with a factored state+action MLP and returns one score per candidate. */
 export function scoreMoves(
   weights: MlpPolicyWeights,
   stateVec: readonly number[],
   actionVecs: readonly (readonly number[])[],
 ): number[] {
-  const stateEmb = linear(stateVec, weights.stateProj);
-  const scores = new Array<number>(actionVecs.length);
-
-  for (let m = 0; m < actionVecs.length; m++) {
-    const actEmb = linear(actionVecs[m]!, weights.actionProj);
-    let h = new Array<number>(weights.hiddenDim);
-    for (let i = 0; i < weights.hiddenDim; i++) {
-      h[i] = activate(stateEmb[i]! + actEmb[i]!, weights.activation);
-    }
-    for (let l = 0; l < weights.layers.length; l++) {
-      const next = linear(h, weights.layers[l]!);
-      if (l < weights.layers.length - 1) {
-        for (let i = 0; i < next.length; i++) {
-          next[i] = activate(next[i]!, weights.activation);
-        }
-      }
-      h = next;
-    }
-    scores[m] = h[0]!;
-  }
-  return scores;
+  return scoreCompiled(compilePolicy(weights), stateVec, actionVecs);
 }
 
+const isSupportedDimensions = (stateDim: number, actionDim: number): boolean =>
+  (stateDim === STATE_DIM && actionDim === ACTION_DIM) ||
+  (stateDim === 191 && actionDim === 73) ||
+  (stateDim === 180 && actionDim === 67);
+
 export function createMlpBot(name: string, weights: MlpPolicyWeights): Bot {
-  if (weights.stateDim !== STATE_DIM || weights.actionDim !== ACTION_DIM) {
+  if (!isSupportedDimensions(weights.stateDim, weights.actionDim)) {
     throw new Error(
       `MLP weight dimensions (${weights.stateDim}, ${weights.actionDim}) do not match (${STATE_DIM}, ${ACTION_DIM})`,
     );
@@ -73,13 +136,15 @@ export function createMlpBot(name: string, weights: MlpPolicyWeights): Bot {
     throw new Error("MLP policy must have at least one output layer");
   }
 
+  const compiled = compilePolicy(weights);
+
   return {
     name,
     choose(view, legal) {
       if (legal.length === 1) return legal[0]!;
       const stateVec = encodeState(view);
       const actionVecs = encodeMoves(view, legal);
-      const scores = scoreMoves(weights, stateVec, actionVecs);
+      const scores = scoreCompiled(compiled, stateVec, actionVecs);
       let bestIdx = 0;
       let bestScore = scores[0]!;
       for (let i = 1; i < scores.length; i++) {

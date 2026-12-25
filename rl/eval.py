@@ -17,6 +17,7 @@ def load_weights(path: Path) -> dict:
     args = ckpt.get("args", {})
     model = CandidateActorCritic(
         hidden_dim=int(args.get("hidden_dim", 128)),
+        critic_hidden_dim=int(args.get("critic_hidden_dim", 256)),
         activation=str(args.get("activation", "tanh")),
     )
     model.load_state_dict(ckpt["model"])

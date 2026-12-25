@@ -9,7 +9,9 @@ import {
   playOut,
   scoreMoves,
 } from "../src/bots";
-import { applyMove, legalMovesForView, makeRng, newGame, viewFor } from "../src/engine";
+import { applyMove, classify, legalMovesForView, makeRng, newGame, viewFor } from "../src/engine";
+import type { PlayerView } from "../src/engine";
+import { cs } from "./helpers";
 
 function zeroWeights(hiddenDim = 4): MlpPolicyWeights {
   const zeros = (rows: number, cols: number) =>
@@ -84,5 +86,52 @@ describe("RL feature encoding and MLP bot", () => {
       const final = playOut(newGame({ seed }), Array(4).fill(bot), makeRng(seed));
       expect(final.winner).not.toBeNull();
     }
+  });
+
+  it("computes tactical v2 and v3 features for unseen threats, boss plays, and 2-turn outs", () => {
+    const hand = cs("2♥ 7♠ 8♣ 9♦"); // 2♥ (boss single) + a 3-card run (7-8-9)
+    const view: PlayerView = {
+      seat: 0,
+      rules: { bombsBeatAnything: false },
+      hand,
+      handSizes: [4, 2, 5, 1],
+      turn: 0,
+      table: { seat: 2, combo: classify(cs("3♠"))! },
+      passed: [false, true, false, false],
+      openingRequired: false,
+      winner: null,
+      instantWin: null,
+      history: [
+        { seat: 1, combo: classify(cs("2♠")) },
+        { seat: 2, combo: classify(cs("2♣")) },
+      ],
+      revealed: null,
+    };
+
+    const s = encodeState(view);
+    expect(s[180]).toBe(1); // seat +1 has <= 2 cards
+    expect(s[181]).toBe(0); // seat +2 has 5 cards
+    expect(s[182]).toBe(1); // seat +3 has <= 2 cards
+    expect(s[183]).toBeCloseTo(1 / 13); // smallest opponent hand
+    expect(s[184]).toBeCloseTo(2 / 3); // 2 active opponents
+    expect(s[185]).toBeCloseTo(1 / 4); // only 2♦ is unseen (2♠/2♣ seen, 2♥ in hand)
+    expect(s[189]).toBeCloseTo(1 / 4); // own 2s
+    expect(s[191]).toBeCloseTo(5 / 13); // table holder (seat 2) hand size
+    expect(s[192]).toBeCloseTo(5 / 13); // next active opponent (seat +1 passed, so seat +2)
+    expect(s[193]).toBe(1); // unseen 3+ pair-run threat exists
+    expect(s[195]).toBeCloseTo(1 / 3); // 1 opponent passed
+
+    const [bossVec, lowVec] = encodeMoves(view, [
+      { type: "play", cards: cs("2♥") },
+      { type: "play", cards: cs("7♠") },
+    ]);
+    expect(bossVec![67]).toBe(1); // 2♥ is highest card in deck -> boss play
+    expect(bossVec![70]).toBe(1); // remaining 7♠ 8♣ 9♦ is a single legal run -> 2-turn out
+    expect(bossVec![73]).toBeCloseTo(1 / 13); // remaining 7-8-9 is 1 estimated turn
+    expect(bossVec![74]).toBeCloseTo(4 / 11); // lowest non-2 rank in remaining hand is 7 (rank 4 / 11)
+    expect(bossVec![76]).toBe(1); // playing single 2 while unseen bomb threat exists under standard rules
+    expect(lowVec![67]).toBe(0); // 7♠ is not boss
+    expect(lowVec![70]).toBe(0); // remaining 2♥ 8♣ 9♦ is not a single combo
+    expect(lowVec![73]).toBeCloseTo(3 / 13); // remaining 2♥, 8♣, 9♦ need 3 turns
   });
 });

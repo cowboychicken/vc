@@ -5,15 +5,20 @@ import {
   createMlpBot,
   encodeMoves,
   encodeState,
+  estimateHandTurns,
+  handRankCounts,
+  hasBombInCounts,
   heuristicBot,
   playOut,
   randomBot,
 } from "../src/bots";
 import {
+  DECK_SIZE,
   type GameState,
   type Move,
   NUM_PLAYERS,
   type RuleOptions,
+  TWO_RANK,
   applyMove,
   isTwo,
   legalMovesForView,
@@ -24,6 +29,7 @@ import {
 
 type OpponentMode = "random" | "heuristic" | "mixed" | "snapshot";
 type RulesMode = "standard" | "bombs" | "both";
+type RewardMode = "shaped" | "winloss";
 
 interface EnvSlot {
   state: GameState;
@@ -37,10 +43,19 @@ interface Config {
   numEnvs: number;
   opponent: OpponentMode;
   rules: RulesMode;
+  rewardMode: RewardMode;
+  freeLeadProb: number;
   seed: number;
 }
 
-let config: Config = { numEnvs: 64, opponent: "random", rules: "standard", seed: 1 };
+let config: Config = {
+  numEnvs: 64,
+  opponent: "random",
+  rules: "standard",
+  rewardMode: "shaped",
+  freeLeadProb: 0.5,
+  seed: 1,
+};
 let rng = makeRng(1);
 let nextGameSeed = 1;
 let snapshotBots: Bot[] = [];
@@ -63,11 +78,11 @@ function pickOpponentBot(mode: OpponentMode): Bot {
   }
   const r = rng();
   if (snapshotBots.length > 0) {
-    if (r < 0.55) return snapshotBots[Math.floor(rng() * snapshotBots.length)]!;
-    if (r < 0.85) return heuristicBot;
+    if (r < 0.40) return snapshotBots[Math.floor(rng() * snapshotBots.length)]!;
+    if (r < 0.95) return heuristicBot;
     return randomBot;
   }
-  return r < 0.7 ? heuristicBot : randomBot;
+  return r < 0.85 ? heuristicBot : randomBot;
 }
 
 function makeOpponents(): Bot[] {
@@ -76,9 +91,31 @@ function makeOpponents(): Bot[] {
 
 function terminalReward(state: GameState, agentSeat: number): number {
   if (state.winner === agentSeat) return 1.0;
+  if (config.rewardMode === "winloss") return -1 / 3;
   const hand = state.hands[agentSeat]!;
   const twos = hand.filter(isTwo).length;
-  return -0.2 - 0.03 * hand.length - 0.15 * twos;
+  return -0.2 - 0.03 * hand.length - 0.08 * twos;
+}
+
+/**
+ * Asymmetric Critic vector (STATE_DIM + 168 = 364 floats):
+ * Appends the 3 opponents' true hidden cards and summary stats. Used only by Python's
+ * training-time Critic and never seen by the Actor or exported into rlPolicy.
+ */
+function encodeCriticState(state: GameState, agentSeat: number, actorState: number[]): number[] {
+  const extra = new Array<number>(168).fill(0);
+  for (let k = 1; k < NUM_PLAYERS; k++) {
+    const seat = (agentSeat + k) % NUM_PLAYERS;
+    const hand = state.hands[seat]!;
+    const cardOffset = (k - 1) * DECK_SIZE;
+    for (const c of hand) extra[cardOffset + c] = 1;
+    const counts = handRankCounts(hand);
+    extra[156 + (k - 1)] = counts[TWO_RANK]! / 4;
+    extra[159 + (k - 1)] = hasBombInCounts(counts) ? 1 : 0;
+    extra[162 + (k - 1)] = estimateHandTurns(counts) / 13;
+    extra[165 + (k - 1)] = counts[TWO_RANK - 1]! / 4;
+  }
+  return actorState.concat(extra);
 }
 
 /**
@@ -108,7 +145,8 @@ function startEpisode(slotIndex: number, prevSeat?: number): EnvSlot {
   const agentSeat = prevSeat === undefined ? slotIndex % NUM_PLAYERS : (prevSeat + 1) % NUM_PLAYERS;
   for (let tries = 0; tries < 1000; tries++) {
     const seed = nextGameSeed++;
-    const state = newGame({ seed, rules: pickRules() });
+    const leader = rng() < config.freeLeadProb ? Math.floor(rng() * NUM_PLAYERS) : undefined;
+    const state = newGame({ seed, leader, rules: pickRules() });
     if (state.winner !== null) continue;
     const slot: EnvSlot = {
       state,
@@ -124,10 +162,12 @@ function startEpisode(slotIndex: number, prevSeat?: number): EnvSlot {
   throw new Error("Could not deal a playable episode");
 }
 
-function encodeSlot(slot: EnvSlot): { state: number[]; actions: number[][] } {
+function encodeSlot(slot: EnvSlot): { state: number[]; criticState: number[]; actions: number[][] } {
   const view = viewFor(slot.state, slot.agentSeat);
+  const state = encodeState(view);
   return {
-    state: encodeState(view),
+    state,
+    criticState: encodeCriticState(slot.state, slot.agentSeat, state),
     actions: encodeMoves(view, slot.pendingLegal),
   };
 }
@@ -136,12 +176,16 @@ function handleInit(msg: {
   numEnvs?: number;
   opponent?: OpponentMode;
   rules?: RulesMode;
+  rewardMode?: RewardMode;
+  freeLeadProb?: number;
   seed?: number;
 }) {
   config = {
     numEnvs: msg.numEnvs ?? 64,
     opponent: msg.opponent ?? "random",
     rules: msg.rules ?? "standard",
+    rewardMode: msg.rewardMode ?? "shaped",
+    freeLeadProb: msg.freeLeadProb ?? 0.5,
     seed: msg.seed ?? 1,
   };
   rng = makeRng(config.seed ^ 0x9e3779b9);
@@ -149,17 +193,20 @@ function handleInit(msg: {
   envs = Array.from({ length: config.numEnvs }, (_, i) => startEpisode(i));
 
   const states: number[][] = [];
+  const criticStates: number[][] = [];
   const actions: number[][][] = [];
   for (const slot of envs) {
     const enc = encodeSlot(slot);
     states.push(enc.state);
+    criticStates.push(enc.criticState);
     actions.push(enc.actions);
   }
-  return { states, actions };
+  return { states, criticStates, actions };
 }
 
 function handleStep(msg: { actions: number[] }) {
   const states: number[][] = [];
+  const criticStates: number[][] = [];
   const actions: number[][][] = [];
   const rewards: number[] = [];
   const dones: boolean[] = [];
@@ -187,6 +234,7 @@ function handleStep(msg: { actions: number[] }) {
       envs[i] = nextSlot;
       const enc = encodeSlot(nextSlot);
       states.push(enc.state);
+      criticStates.push(enc.criticState);
       actions.push(enc.actions);
     } else {
       rewards.push(0);
@@ -195,22 +243,30 @@ function handleStep(msg: { actions: number[] }) {
       cardsLeft.push(0);
       const enc = encodeSlot(slot);
       states.push(enc.state);
+      criticStates.push(enc.criticState);
       actions.push(enc.actions);
     }
   }
 
-  return { states, actions, rewards, dones, wins, cardsLeft };
+  return { states, criticStates, actions, rewards, dones, wins, cardsLeft };
 }
 
 function handleSetOpponents(msg: {
   opponent?: OpponentMode;
+  rewardMode?: RewardMode;
   snapshots?: MlpPolicyWeights[];
 }) {
   if (msg.opponent) config.opponent = msg.opponent;
+  if (msg.rewardMode) config.rewardMode = msg.rewardMode;
   if (msg.snapshots) {
     snapshotBots = msg.snapshots.map((w, i) => createMlpBot(`snapshot-${i}`, w));
   }
-  return { ok: true, numSnapshots: snapshotBots.length, opponent: config.opponent };
+  return {
+    ok: true,
+    numSnapshots: snapshotBots.length,
+    opponent: config.opponent,
+    rewardMode: config.rewardMode,
+  };
 }
 
 function evalAgainst(agent: Bot, opponent: Bot, seeds: number, rules: RuleOptions) {

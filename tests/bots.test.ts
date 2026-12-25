@@ -89,6 +89,6 @@ describe("seeded bot games", () => {
         if (final.winner === seat) wins++;
       }
     }
-    expect(wins / (seeds * 4)).toBeGreaterThan(0.28);
+    expect(wins / (seeds * 4)).toBeGreaterThan(0.35);
   });
 });

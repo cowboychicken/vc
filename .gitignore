@@ -7,4 +7,4 @@ node_modules/
 dist/
 dist-server/
 rl/dist/
-rl/checkpoints/
+rl/checkpoints*/
