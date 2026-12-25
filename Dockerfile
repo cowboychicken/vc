@@ -14,8 +14,10 @@ COPY --from=build /app/dist-server ./dist-server
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
-    STATIC_DIR=/app/dist
+    STATIC_DIR=/app/dist \
+    DAILY_FILE=/app/data/daily.json
 # Set TRUST_PROXY=true only when every request comes through your own proxy (see docker-compose.yml).
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \

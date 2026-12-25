@@ -17,7 +17,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   botSpeed: "normal",
-  botLevel: "normal",
+  botLevel: "hard",
   hints: true,
   handSort: "rank-asc",
   moveLog: true,

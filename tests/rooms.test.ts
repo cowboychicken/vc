@@ -68,7 +68,7 @@ describe("creating and joining", () => {
     expect(frames).toEqual([]);
     expect(room.phase).toBe("lobby");
     expect(room.host).toBe(0);
-    expect(room.seats.map((s) => s.name)).toEqual(["Ann", "Bot One", "Bot Two", "Bot Three"]);
+    expect(room.seats.map((s) => s.name)).toEqual(["Ann", "Deck Luthor", "Foldtron", "Low Key"]);
     expect(room.seats.map((s) => s.kind)).toEqual(["human", "bot", "bot", "bot"]);
     expect(room.seats[0]).toMatchObject({ color: "red", host: true, away: false });
     expect(room.settings).toEqual({ rules: { bombsBeatAnything: true }, botLevel: "easy" });
@@ -78,11 +78,11 @@ describe("creating and joining", () => {
     const { manager } = setup();
     const { code, token: hostToken } = manager.create(ann);
     const b = manager.join(code, { name: "ann", color: "teal" });
-    const c = manager.join(code, { name: "Bot One", color: "pink" });
+    const c = manager.join(code, { name: "Deck Luthor", color: "pink" });
     const room = manager.update(code, hostToken, -1).room;
     expect(manager.update(code, b.token, -1).seat).toBe(1);
     expect(manager.update(code, c.token, -1).seat).toBe(2);
-    expect(room.seats.map((s) => s.name)).toEqual(["Ann", "ann 2", "Bot One 2", "Bot Three"]);
+    expect(room.seats.map((s) => s.name)).toEqual(["Ann", "ann 2", "Deck Lutho 2", "Low Key"]);
   });
 
   it("refuses a fifth player, and lets a returning player take the same seat back", () => {
@@ -535,7 +535,7 @@ describe("leaving", () => {
     const guest = manager.join(code, bo);
     manager.leave(code, token);
     const room = manager.update(code, guest.token, -1).room;
-    expect(room.seats[0]).toMatchObject({ kind: "bot", name: "Bot Four", host: false });
+    expect(room.seats[0]).toMatchObject({ kind: "bot", name: "Boba Sweat", host: false });
     expect(room.host).toBe(1);
     expectError(() => manager.update(code, token, -1), 401);
   });
@@ -574,7 +574,7 @@ describe("leaving", () => {
     const guest = manager.join(code, bo);
     manager.kick(code, token, 1);
     const room = manager.update(code, token, -1).room;
-    expect(room.seats[1]).toMatchObject({ kind: "bot", name: "Bot One" });
+    expect(room.seats[1]).toMatchObject({ kind: "bot", name: "Deck Luthor" });
     expectError(() => manager.update(code, guest.token, -1), 401);
     expectError(() => manager.join(code, bo, guest.token), 403);
 
@@ -633,7 +633,7 @@ describe("turn timer", () => {
 
   it("takes the seat on the third strike and refuses the player's old token", () => {
     const { manager, clock } = timed();
-    const { code, token } = manager.create(ann);
+    const { code, token } = manager.create(ann, { botLevel: "normal" });
     const guest = manager.join(code, bo);
     manager.start(code, token, encodeDeal({ seed: HOST_OPENS }));
     playFirstLegal(manager, code, token);
@@ -715,7 +715,7 @@ describe("room player stats", () => {
     manager.start(code, token, deal);
     const boToken = manager.join(code, bo).token;
     let room = manager.update(code, token, -1).room;
-    expect(room.playerStats.find((p) => p.name === "Bot One")).toMatchObject({ games: 1, wins: 1 });
+    expect(room.playerStats.find((p) => p.name === "Deck Luthor")).toMatchObject({ games: 1, wins: 1 });
     expect(room.playerStats.find((p) => p.name === "Bo")).toMatchObject({ games: 0, wins: 0 });
 
     manager.start(code, token, deal);
@@ -750,7 +750,7 @@ describe("room player stats", () => {
     playToEnd(manager, code, token);
     const stats = manager.update(code, token, -1).room.playerStats;
     expect(stats.find((p) => p.name === "Bo")).toMatchObject({ games: 1, wins: 0, present: false });
-    expect(stats.find((p) => p.name === "Bot One")).toMatchObject({ games: 1 });
+    expect(stats.find((p) => p.name === "Deck Luthor")).toMatchObject({ games: 1 });
   });
 
   it("bounds room player history without preventing a former player from returning", () => {

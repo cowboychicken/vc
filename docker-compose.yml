@@ -13,6 +13,9 @@ services:
       # Traffic only arrives through Traefik and Cloudflare, so trust the client IP they pass along.
       # This is what the room-creation rate limit keys on.
       TRUST_PROXY: "true"
+      DAILY_FILE: "/app/data/daily.json"
+    volumes:
+      - vc13_data:/app/data
     networks:
       - proxy
     labels:
@@ -28,3 +31,6 @@ services:
 networks:
   proxy:
     external: true # CHANGE: the existing Traefik network
+
+volumes:
+  vc13_data:

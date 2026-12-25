@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { NUM_PLAYERS } from "../engine";
-import { type ColorId, type RoomInfo, colorHex } from "../net/protocol";
+import { type ColorId, type RoomInfo, botName, colorHex, dailyBossName } from "../net/protocol";
 
 /** Who is sitting where, as seen from one screen. `me` is the seat shown at the bottom. */
 export interface Players {
@@ -14,7 +14,14 @@ export interface Players {
 
 export const LOCAL_PLAYERS: Players = {
   me: 0,
-  names: ["You", "Bot One", "Bot Two", "Bot Three"],
+  names: ["You", botName(1), botName(2), botName(3)],
+  colors: [null, null, null, null],
+  away: [false, false, false, false],
+};
+
+export const DAILY_PLAYERS: Players = {
+  me: 0,
+  names: ["You", dailyBossName(1), dailyBossName(2), dailyBossName(3)],
   colors: [null, null, null, null],
   away: [false, false, false, false],
 };

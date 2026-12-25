@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { fetchDaily } from "../net/client";
+import type { DailyOverview } from "../net/protocol";
 import { ToastHost } from "./CopyCode";
+import { DailyBoardDialog } from "./DailyBoard";
+import { DailyGame } from "./DailyGame";
 import { LandingPage } from "./LandingPage";
 import { OnlineApp } from "./online/OnlineApp";
 import type { OnlineIntent } from "./online/intent";
-import { loadProfile, saveProfile } from "./profile";
+import { isCustomProfileName, loadPlayerToken, loadProfile, pickRandomFunnyName, saveProfile } from "./profile";
 import { type Settings, loadSettings, saveSettings } from "./settings";
 import { roomFromUrl, setAddress } from "./url";
 
@@ -24,20 +28,56 @@ export default function App() {
   }, [darkMode]);
   // A first visit gets a funny name and a colour, so joining never asks for anything.
   const [profile, setProfile] = useState(loadProfile);
+  const [playerToken] = useState(loadPlayerToken);
+  const [dailyOverview, setDailyOverview] = useState<DailyOverview | null>(null);
+  const [dailyActive, setDailyActive] = useState(false);
+  const [dailyBoardOpen, setDailyBoardOpen] = useState(false);
+
   // A room link (?room=CODE) opens straight into that room.
   const [online, setOnline] = useState<Online | null>(() => {
     const code = roomFromUrl();
     return code ? attempt({ type: "join", code }) : null;
   });
+
+  useEffect(() => {
+    if (online || dailyActive) return;
+    const controller = new AbortController();
+    fetchDaily(playerToken, controller.signal)
+      .then((overview) => {
+        setDailyOverview(overview);
+        if (!isCustomProfileName()) {
+          const taken = overview.standings.filter((s) => !s.isMe).map((s) => s.name);
+          setProfile((cur) => {
+            if (!taken.some((n) => n.toLowerCase() === cur.name.toLowerCase())) return cur;
+            const next = { ...cur, name: pickRandomFunnyName(taken) };
+            saveProfile(next, false);
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        // Offline or server unavailable; landing page still renders cleanly.
+      });
+    return () => controller.abort();
+  }, [online, dailyActive, playerToken]);
+
+  const updateProfile = (next: typeof profile) => {
+    setProfile((cur) => {
+      saveProfile(next, next.name !== cur.name);
+      return next;
+    });
+  };
+
   const updateSettings = (next: Settings) => {
     setSettings(next);
     saveSettings(next);
   };
   const toggleDarkMode = () => updateSettings({ ...settings, darkMode: !settings.darkMode });
-  const goHome = () => {
+  const goHome = useCallback(() => {
     setAddress("");
     setOnline(null);
-  };
+    setDailyActive(false);
+  }, []);
 
   const screen = online ? (
     <OnlineApp
@@ -47,20 +87,47 @@ export default function App() {
       onToggleDarkMode={toggleDarkMode}
       onSettings={updateSettings}
       profile={profile}
-      onProfile={(next) => {
-        setProfile(next);
-        saveProfile(next);
-      }}
+      onProfile={updateProfile}
       onLeave={goHome}
       onRetry={() => setOnline(attempt({ ...online.intent }))}
     />
-  ) : (
-    <LandingPage
+  ) : dailyActive ? (
+    <DailyGame
+      settings={settings}
+      onSettings={updateSettings}
       onToggleDarkMode={toggleDarkMode}
-      onQuickPlay={() => setOnline(attempt({ type: "quickplay" }))}
-      onCreateRoom={() => setOnline(attempt({ type: "create" }))}
-      onJoinRoom={(code) => setOnline(attempt({ type: "join", code }))}
+      profile={profile}
+      onProfile={updateProfile}
+      playerToken={playerToken}
+      initialOverview={dailyOverview}
+      onOverviewChange={setDailyOverview}
+      onLeave={goHome}
     />
+  ) : (
+    <>
+      <LandingPage
+        onToggleDarkMode={toggleDarkMode}
+        onQuickPlay={() => setOnline(attempt({ type: "quickplay" }))}
+        onCreateRoom={() => setOnline(attempt({ type: "create" }))}
+        onJoinRoom={(code) => setOnline(attempt({ type: "join", code }))}
+        onDailyDeal={() => {
+          setDailyBoardOpen(false);
+          setDailyActive(true);
+        }}
+        onOpenDailyBoard={() => setDailyBoardOpen(true)}
+        dailyOverview={dailyOverview}
+      />
+      {dailyBoardOpen && dailyOverview && (
+        <DailyBoardDialog
+          overview={dailyOverview}
+          onClose={() => setDailyBoardOpen(false)}
+          onPlay={() => {
+            setDailyBoardOpen(false);
+            setDailyActive(true);
+          }}
+        />
+      )}
+    </>
   );
 
   return (

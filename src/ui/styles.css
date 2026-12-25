@@ -851,8 +851,154 @@ button.card:focus-visible {
   font-size: 1rem;
 }
 
+.landing-daily {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #000;
+}
+
+.landing-daily-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.landing-daily-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.landing-daily-head .note,
+.landing-daily > .note {
+  margin: 0;
+  min-height: 0;
+}
+
+.landing-daily-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.landing-daily-actions button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #000;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+}
+
+.landing-daily-actions button:disabled {
+  border-color: var(--faint);
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+.daily-board {
+  width: min(540px, 100%);
+}
+
+.daily-body {
+  gap: 14px;
+}
+
+.daily-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+  font-size: 0.85rem;
+}
+
+.daily-meta .note {
+  min-height: 0;
+}
+
+.daily-box {
+  padding: 10px 12px;
+  border: 1px solid #000;
+  font-size: 0.85rem;
+}
+
+.daily-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.daily-section h3 {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.daily-section .note {
+  min-height: 0;
+}
+
+.daily-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.daily-table th,
+.daily-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--faint);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.daily-table th {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom-color: #000;
+}
+
+.daily-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.daily-player {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.daily-tag {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.daily-over-note {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.daily-over-note .note {
+  margin: 0;
+  min-height: 0;
+}
+
 @media (max-width: 420px) {
-  .landing-actions {
+  .landing-actions,
+  .landing-daily-actions {
     grid-template-columns: 1fr;
   }
 }
@@ -872,7 +1018,11 @@ button.card:focus-visible {
 .theme-dark .seats,
 .theme-dark .seats li,
 .theme-dark .menu-head,
-.theme-dark .rules details {
+.theme-dark .rules details,
+.theme-dark .landing-daily,
+.theme-dark .landing-rules,
+.theme-dark .daily-box,
+.theme-dark .daily-table th {
   border-color: #777;
 }
 

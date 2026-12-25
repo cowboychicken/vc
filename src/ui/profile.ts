@@ -1,6 +1,8 @@
-import { PALETTE, type ColorId, type Profile, cleanName, isColorId } from "../net/protocol";
+import { PALETTE, type ColorId, type Profile, cleanName, isColorId, isPlayerToken, uniqueName } from "../net/protocol";
 
 const KEY = "vc13.profile";
+const TOKEN_KEY = "vc13.playerToken";
+const TOKEN_COOKIE = "vc13_token";
 
 // Each is at most MAX_NAME_LENGTH characters (tests/profile.test.ts checks).
 export const FUNNY_NAMES = [
@@ -13,6 +15,14 @@ export const FUNNY_NAMES = [
 
 const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)]!;
 
+/** Picks a random funny name avoiding `taken` (case-insensitive), falling back to a numbered suffix if all are used. */
+export function pickRandomFunnyName(taken: readonly string[] = []): string {
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  const available = FUNNY_NAMES.filter((name) => !used.has(name.toLowerCase()));
+  if (available.length > 0) return pick(available);
+  return uniqueName(pick(FUNNY_NAMES), taken);
+}
+
 /** A name and colour kept on this device. There are no accounts. A first visit gets a random funny name. */
 export function loadProfile(): Profile {
   let name = "";
@@ -24,14 +34,25 @@ export function loadProfile(): Profile {
   } catch {
     // unreadable; start fresh
   }
-  const profile = { name: name || pick(FUNNY_NAMES), color: color ?? randomColor() };
-  if (name === "" || color === null) saveProfile(profile);
+  const profile = { name: name || pickRandomFunnyName(), color: color ?? randomColor() };
+  if (name === "" || color === null) saveProfile(profile, false);
   return profile;
 }
 
-export function saveProfile(profile: Profile): void {
+export function isCustomProfileName(): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(profile));
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
+    return raw.customName === true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveProfile(profile: Profile, customName = true): void {
+  try {
+    const existing = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
+    const custom = customName || existing.customName === true;
+    localStorage.setItem(KEY, JSON.stringify({ ...profile, ...(custom ? { customName: true } : {}) }));
   } catch {
     // storage unavailable; the profile just won't be remembered
   }
@@ -39,4 +60,59 @@ export function saveProfile(profile: Profile): void {
 
 function randomColor(): ColorId {
   return PALETTE[Math.floor(Math.random() * PALETTE.length)]!.id;
+}
+
+function generateToken(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function readTokenCookie(): string {
+  try {
+    if (typeof document === "undefined") return "";
+    for (const part of document.cookie.split(";")) {
+      const [k, v] = part.trim().split("=");
+      if (k === TOKEN_COOKIE && v) return decodeURIComponent(v);
+    }
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
+function writeTokenCookie(token: string): void {
+  try {
+    if (typeof document === "undefined") return;
+    document.cookie = `${TOKEN_COOKIE}=${encodeURIComponent(token)}; Max-Age=31536000; Path=/; SameSite=Lax`;
+  } catch {
+    // ignore
+  }
+}
+
+/** Persistent browser identity token (no login). Stored in localStorage and mirrored to a cookie. */
+export function loadPlayerToken(): string {
+  let token = "";
+  try {
+    const stored = localStorage.getItem(TOKEN_KEY) ?? "";
+    if (isPlayerToken(stored)) token = stored;
+  } catch {
+    // storage unavailable
+  }
+  if (!token) {
+    const cookie = readTokenCookie();
+    if (isPlayerToken(cookie)) token = cookie;
+  }
+  if (!token) token = generateToken();
+  try {
+    localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // storage unavailable
+  }
+  writeTokenCookie(token);
+  return token;
 }

@@ -8,7 +8,7 @@ import { type Api, type ApiOptions, createApi } from "../server/app";
 import { RoomManager } from "../server/rooms";
 import { createStatic } from "../server/static";
 import { encodeDeal, legalMovesForView, newGame } from "../src/engine";
-import { type JoinResponse, PROTOCOL_VERSION, type UpdateResponse, VERSION_HEADER } from "../src/net/protocol";
+import { type DailyOverview, type DailySubmitResponse, type JoinResponse, PROTOCOL_VERSION, type UpdateResponse, VERSION_HEADER } from "../src/net/protocol";
 
 interface Harness {
   base: string;
@@ -131,7 +131,7 @@ describe("room API", () => {
       expect(matched.body!.created).toBe(false);
       expect(matched.body!.room.code).toBe(first.body!.room.code);
       expect(matched.body!.seat).toBe(1);
-      expect(matched.body!.room.seats.map((seat) => seat.name)).toEqual(["Ann", "Ann 2", "Bot Two", "Bot Three"]);
+      expect(matched.body!.room.seats.map((seat) => seat.name)).toEqual(["Ann", "Ann 2", "Foldtron", "Low Key"]);
       expect(matched.body!.room.seats[1]!.name).toBe("Ann 2");
 
       const code = first.body!.room.code;
@@ -160,7 +160,7 @@ describe("room API", () => {
 
       const back = await quickplay();
       expect(back.body).toMatchObject({ created: false, token: joined.token, seat: 1 });
-      expect(back.body!.room.seats.map((s) => s.name)).toEqual(["Ann", "Bo", "Bot Two", "Bot Three"]);
+      expect(back.body!.room.seats.map((s) => s.name)).toEqual(["Ann", "Bo", "Foldtron", "Low Key"]);
       expect(back.body!.room.seats[1]!.playerId).toBe(joined.room.seats[1]!.playerId);
 
       for (const profile of [{ name: "Cy", color: "green" }, { name: "Di", color: "pink" }]) {
@@ -551,6 +551,58 @@ describe("static files", () => {
       const r = await fetch(`${h.base}${path}`, { redirect: "manual" });
       expect(await r.text(), path).not.toContain("secret");
       expect([200, 400, 403, 404], path).toContain(r.status);
+    }
+  });
+});
+
+describe("daily deal API", () => {
+  it("serves today's daily overview, validates move transcripts, and records results", async () => {
+    const fixedNow = Date.UTC(2026, 11, 25, 12, 0, 0);
+    const isolated = await start({ now: () => fixedNow });
+    try {
+      expect((await call(isolated.base, "GET", "/api/daily", { version: "0" })).status).toBe(426);
+
+      const token = "a".repeat(32);
+      const initial = await call<DailyOverview>(isolated.base, "GET", "/api/daily", { token });
+      expect(initial.status).toBe(200);
+      expect(initial.body!.date).toBe("2026-12-25");
+      expect(initial.body!.bosses).toEqual(["Dr. Boom", "Foldemort", "Darth Fader"]);
+      expect(initial.body!.today.botRuns.map((b) => b.name)).toEqual(["Deck Luthor", "Foldtron", "Low Key"]);
+      expect(JSON.stringify(initial.body)).not.toContain(token);
+
+      // Rejects missing token and invalid move transcripts
+      expect((await call(isolated.base, "POST", "/api/daily/result", {
+        body: { date: "2026-12-25", profile: ann, moves: [null] },
+      })).status).toBe(401);
+      expect((await call(isolated.base, "POST", "/api/daily/result", {
+        token,
+        body: { date: "2026-12-25", profile: ann, moves: [null] },
+      })).status).toBe(400);
+
+      // Play out the actual Daily Deal deterministically and submit the transcript
+      const { dailyGame } = await import("../src/engine");
+      const { playOut, rlBot } = await import("../src/bots");
+      const { makeRng } = await import("../src/engine");
+      const final = playOut(dailyGame("2026-12-25"), [rlBot, rlBot, rlBot, rlBot], makeRng(7));
+      const moves = final.history.map((e) => (e.combo ? [...e.combo.cards] : null));
+
+      const submitted = await call<DailySubmitResponse>(isolated.base, "POST", "/api/daily/result", {
+        token,
+        body: { date: "2026-12-25", profile: ann, moves },
+      });
+      expect(submitted.status).toBe(200);
+      expect(submitted.body!.isOfficial).toBe(true);
+      expect(submitted.body!.overview.today.myAttempt).toMatchObject({ name: "Ann", isMe: true });
+      expect(JSON.stringify(submitted.body)).not.toContain(token);
+
+      const renamed = await call<DailyOverview>(isolated.base, "POST", "/api/daily/profile", {
+        token,
+        body: { name: "Aaron", color: "blue" },
+      });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body!.today.myAttempt).toMatchObject({ name: "Aaron", color: "blue" });
+    } finally {
+      await isolated.close();
     }
   });
 });

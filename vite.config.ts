@@ -10,7 +10,7 @@ function roomApi(): Plugin {
       const load = () =>
         (api ??= server
           .ssrLoadModule("/server/app.ts")
-          .then((m) => (m as typeof import("./server/app")).createApi({ trustProxy: false })));
+          .then((m) => (m as typeof import("./server/app")).createApi({ trustProxy: false, dailyFile: "data/daily.json" })));
       server.middlewares.use((req, res, next) => {
         if (!req.url?.startsWith("/api")) return next();
         load()

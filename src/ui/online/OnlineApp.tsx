@@ -151,7 +151,7 @@ export function OnlineApp({ intent, settings, onToggleDarkMode, onSettings, prof
         opening={handle.opening}
         reducedMotion={handle.reducedMotion}
         playbackPending={presenter.pending.length > 0}
-        dealCode={room.dealCode}
+        dealCode={null}
         onToggleDarkMode={onToggleDarkMode}
         turnClock={<TurnClock room={room} seat={seat} endsAt={turnEndsAt} />}
         onMove={handle.move}

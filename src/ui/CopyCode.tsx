@@ -58,8 +58,10 @@ export function ToastHost() {
 }
 
 interface Props {
-  /** The code as shown, which is also what gets copied. */
+  /** What gets copied to the clipboard. */
   text: string;
+  /** Visible button text when different from `text`. */
+  display?: string;
   /** What it is, like "Room code". Used in the message. */
   label: string;
   className?: string;
@@ -67,7 +69,7 @@ interface Props {
 }
 
 /** A code that copies itself when tapped or clicked, and says so. */
-export function CopyCode({ text, label, className, testId }: Props) {
+export function CopyCode({ text, display, label, className, testId }: Props) {
   const copy = async () => {
     showToast((await copyText(text)) ? `${label} copied` : `Couldn't copy. Select the ${label.toLowerCase()} instead.`);
   };
@@ -77,10 +79,10 @@ export function CopyCode({ text, label, className, testId }: Props) {
       className={`copy-code${className ? ` ${className}` : ""}`}
       data-testid={testId}
       title="Tap to copy"
-      aria-label={`${label} ${text}. Tap to copy.`}
+      aria-label={`${display ?? label}. Tap to copy.`}
       onClick={copy}
     >
-      {text}
+      {display ?? text}
     </button>
   );
 }

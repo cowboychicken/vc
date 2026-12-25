@@ -1,15 +1,26 @@
 import { useState } from "react";
-import { normalizeRoomCode } from "../net/protocol";
+import { type DailyOverview, dailyBossName, normalizeRoomCode } from "../net/protocol";
 import { Logo } from "./Logo";
 
 interface Props {
   onQuickPlay: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
+  onDailyDeal: () => void;
+  onOpenDailyBoard: () => void;
+  dailyOverview: DailyOverview | null;
   onToggleDarkMode: () => void;
 }
 
-export function LandingPage({ onQuickPlay, onCreateRoom, onJoinRoom, onToggleDarkMode }: Props) {
+export function LandingPage({
+  onQuickPlay,
+  onCreateRoom,
+  onJoinRoom,
+  onDailyDeal,
+  onOpenDailyBoard,
+  dailyOverview,
+  onToggleDarkMode,
+}: Props) {
   const [roomCode, setRoomCode] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -21,6 +32,27 @@ export function LandingPage({ onQuickPlay, onCreateRoom, onJoinRoom, onToggleDar
     }
     onJoinRoom(code);
   };
+
+  const myAttempt = dailyOverview?.today.myAttempt ?? null;
+  const botWinners = dailyOverview?.today.botRuns.filter((b) => b.won) ?? [];
+
+  let dailyStatus = `Face ${dailyBossName(1)}, ${dailyBossName(2)} & ${dailyBossName(3)}. Same 13 cards for everyone.`;
+  if (dailyOverview) {
+    const { humanWinners, humanPlayedCount } = dailyOverview.today;
+    const totalWinners = humanWinners.length + botWinners.length;
+    const winnerText =
+      totalWinners === 0
+        ? humanPlayedCount === 0
+          ? "No winners yet today"
+          : `0 winners today (${humanPlayedCount} tried)`
+        : `${totalWinners} ${totalWinners === 1 ? "winner" : "winners"} today`;
+    const myText = myAttempt
+      ? myAttempt.won
+        ? ` · You won in ${myAttempt.turns} plays`
+        : ` · You lost to ${dailyBossName(myAttempt.winnerSeat)}`
+      : "";
+    dailyStatus = `${winnerText}${myText}.`;
+  }
 
   return (
     <div className="app landing">
@@ -42,6 +74,23 @@ export function LandingPage({ onQuickPlay, onCreateRoom, onJoinRoom, onToggleDar
               Create Room
             </button>
           </div>
+          <section className="landing-daily" aria-labelledby="landing-daily-title">
+            <div className="landing-daily-head">
+              <h3 id="landing-daily-title">
+                Daily Deal{dailyOverview ? ` · ${dailyOverview.date}` : ""}
+              </h3>
+              <span className="note">1st try counts</span>
+            </div>
+            <p className="note">{dailyStatus}</p>
+            <div className="landing-daily-actions">
+              <button type="button" onClick={onDailyDeal}>
+                {myAttempt ? "Practice Daily Deal" : "Play Daily Deal"}
+              </button>
+              <button type="button" onClick={onOpenDailyBoard} disabled={!dailyOverview}>
+                Daily Board
+              </button>
+            </div>
+          </section>
           <form
             className="landing-join"
             onSubmit={(event) => {

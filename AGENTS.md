@@ -1,6 +1,6 @@
 # VC_13: guide for developers and AI agents
 
-A small browser card game: Tiến Lên (Miền Nam rules), 4 seats, played online with up to 4 people and bots in open seats. The public flow is multiplayer Quick Play or room invites; local single-player code remains hidden for now. React + Vite + TypeScript, plus a tiny Node server for online rooms. No accounts, no database.
+A small browser card game: Tiến Lên (Miền Nam rules), 4 seats, played online with up to 4 people and bots in open seats, plus a solo Daily Deal challenge. The public flow is multiplayer Quick Play, room invites, or the Daily Deal; local free-play single-player code remains hidden for now. React + Vite + TypeScript, plus a tiny Node server for online rooms and Daily Deal JSON persistence. No accounts, no database.
 
 Read this first. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the detail behind it, and [docs/VC_Game_Rules.md](docs/VC_Game_Rules.md) has the rules.
 
@@ -12,7 +12,7 @@ Read this first. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the detail beh
 | `npm test` | Vitest, all of `tests/` (about 200 tests, a few seconds). |
 | `npm run typecheck` | `tsc --noEmit` over `src`, `server`, `tests` and the Vite configs. |
 | `npm run build` | Typecheck, then the web app into `dist/`, then the server into `dist-server/index.js`. |
-| `npm start` | Runs the production server (`dist-server/index.js`), which serves `dist/` and the API. Env: `PORT` (3000), `HOST` (0.0.0.0), `STATIC_DIR` (dist), `TRUST_PROXY` (false). |
+| `npm start` | Runs the production server (`dist-server/index.js`), which serves `dist/` and the API. Env: `PORT` (3000), `HOST` (0.0.0.0), `STATIC_DIR` (dist), `TRUST_PROXY` (false), `DAILY_FILE` (`data/daily.json`). |
 | `npm run rl:build-bridge` | Bundles `rl/bridge.ts` into `rl/dist/bridge.mjs` for Python RL training and evaluation (see [docs/AI_RL_Environment.md](docs/AI_RL_Environment.md)). |
 | `docker compose up -d --build` | The same thing in a container. See the notes in `docker-compose.yml`. |
 
@@ -51,9 +51,9 @@ docs/         Rules, architecture, and RL bot training/environment docs.
 
 ## Defaults the owner chose on purpose (don't "fix" these)
 
-- UI defaults in `src/ui/settings.ts`: bot speed `normal` (gap 300 ms / think 480 ms), and the house rule **bombs beat anything** on. The engine's own `DEFAULT_RULES` stays `bombsBeatAnything: false`.
+- UI defaults in `src/ui/settings.ts`: bot speed `normal` (gap 300 ms / think 480 ms), bot level `hard` (`rlBot`, also default in `RoomManager`), and the house rule **bombs beat anything** on. The engine's own `DEFAULT_RULES` stays `bombsBeatAnything: false`.
 - Look and feel: flat black and white, monospace, square corners, mobile first (phone layout under 700 px). No green felt.
-- Header logo is `VC13.gg` (set in VT323); the tab title includes Tiến Lên Miền Nam for search. The repo and docs still say `VC_13`. Bots are `Bot One`, `Bot Two`, `Bot Three`.
+- Header logo is `VC13.gg` (set in VT323); the tab title includes Tiến Lên Miền Nam for search. The repo and docs still say `VC_13`. Regular bots are `Deck Luthor`, `Foldtron`, `Low Key` (and `Boba Sweat` for seat 0); Daily Deal bosses are `Dr. Boom`, `Foldemort`, `Darth Fader`.
 - The logo's smile appears after three seconds of hover/focus; three quick taps toggle dark mode. Keep the hidden tap sequence intact unless asked to change it.
 - Seeds and deal codes are not secret, and cheating prevention is not a goal. Online identity is only a local name and colour plus a per-room seat token. No logins.
 - Deployment target is `vc13.gg` on a home server behind a Cloudflare Tunnel and Traefik (see `docker-compose.yml`).
@@ -67,7 +67,7 @@ docs/         Rules, architecture, and RL bot training/environment docs.
 - **Turn timer.** `RoomManager` times a present human's turn (`turnMs` 25 s plus `turnGraceMs` 4 s) and `sweep` enforces it; three strikes in a room removes the seat. The deadline is armed in `advanceBots`, so any new code path that changes whose turn it is must end by calling `advanceBots`. Tests use the injected clock (`turnMs`, `turnGraceMs`, `awayMs` options) and call `manager.sweep()` themselves. `sweepMs` is 1 s, so don't lengthen it without changing the grace.
 - **Rooms are in memory.** Restarting the server ends every game. That is by design; clients get a 401/404 and show a clear message.
 - **Timing lives on the client.** The server answers instantly; `presenter.ts` replays a batch of frames at each viewer's own bot speed. Don't add sleeps to the server.
-- **Storage.** The only things stored are `localStorage` keys `vc13.settings`, `vc13.profile` and `vc13.rooms` (seat tokens, six newest rooms). All reads and writes are wrapped, because storage can be blocked (private mode, embedded frames).
+- **Storage.** Browser `localStorage` keys are `vc13.settings`, `vc13.profile`, `vc13.playerToken` (also mirrored to a `vc13_token` cookie), and `vc13.rooms` (seat tokens, six newest rooms). All reads and writes are wrapped, because storage can be blocked (private mode, embedded frames). Server-side, rooms live in memory while Daily Deal history persists in `DAILY_FILE` (`data/daily.json`).
 - **Rate limit.** Room creation is limited per client IP (20 per 10 minutes). `TRUST_PROXY=true` makes it read `cf-connecting-ip` / `x-forwarded-for`; only set it behind your own proxy, or clients can spoof their address.
 
 ## Working in this repo (agent hygiene)

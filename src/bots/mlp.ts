@@ -126,7 +126,12 @@ const isSupportedDimensions = (stateDim: number, actionDim: number): boolean =>
   (stateDim === 191 && actionDim === 73) ||
   (stateDim === 180 && actionDim === 67);
 
-export function createMlpBot(name: string, weights: MlpPolicyWeights): Bot {
+export interface MlpBotOptions {
+  /** Softmax sampling temperature (> 0). Omit for deterministic greedy play. */
+  temperature?: number;
+}
+
+export function createMlpBot(name: string, weights: MlpPolicyWeights, options: MlpBotOptions = {}): Bot {
   if (!isSupportedDimensions(weights.stateDim, weights.actionDim)) {
     throw new Error(
       `MLP weight dimensions (${weights.stateDim}, ${weights.actionDim}) do not match (${STATE_DIM}, ${ACTION_DIM})`,
@@ -137,10 +142,11 @@ export function createMlpBot(name: string, weights: MlpPolicyWeights): Bot {
   }
 
   const compiled = compilePolicy(weights);
+  const temperature = options.temperature;
 
   return {
     name,
-    choose(view, legal) {
+    choose(view, legal, rng) {
       if (legal.length === 1) return legal[0]!;
       const stateVec = encodeState(view);
       const actionVecs = encodeMoves(view, legal);
@@ -153,7 +159,20 @@ export function createMlpBot(name: string, weights: MlpPolicyWeights): Bot {
           bestIdx = i;
         }
       }
-      return legal[bestIdx]!;
+      if (!temperature || temperature <= 0) return legal[bestIdx]!;
+      let sum = 0;
+      const weightsOut = new Array<number>(scores.length);
+      for (let i = 0; i < scores.length; i++) {
+        const w = Math.exp((scores[i]! - bestScore) / temperature);
+        weightsOut[i] = w;
+        sum += w;
+      }
+      let target = rng() * sum;
+      for (let i = 0; i < weightsOut.length - 1; i++) {
+        target -= weightsOut[i]!;
+        if (target <= 0) return legal[i]!;
+      }
+      return legal[legal.length - 1]!;
     },
   };
 }

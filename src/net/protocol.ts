@@ -1,8 +1,8 @@
 import type { BotLevel } from "../bots";
-import { DECK_SIZE, type Move, type PlayerView, type RuleOptions } from "../engine";
+import { DECK_SIZE, type DailyGameSummary, type Move, type PlayerView, type RuleOptions } from "../engine";
 
 /** Bump when the wire format or game rules change in a way an old page can't cope with. */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const VERSION_HEADER = "x-vc13-version";
 
 export const NUM_SEATS = 4;
@@ -43,9 +43,13 @@ export function cleanName(raw: unknown): string {
   return [...text].slice(0, MAX_NAME_LENGTH).join("").trim();
 }
 
-/** Bots keep fixed names by seat, so a name never changes meaning mid-game. */
-const BOT_NAMES = ["Bot Four", "Bot One", "Bot Two", "Bot Three"] as const;
+/** Regular bots keep fixed names by seat, so a name never changes meaning mid-game. */
+const BOT_NAMES = ["Boba Sweat", "Deck Luthor", "Foldtron", "Low Key"] as const;
 export const botName = (seat: number): string => BOT_NAMES[seat] ?? `Bot ${seat + 1}`;
+
+/** Daily Deal bosses occupy seats 1–3 on the Daily Deal table. */
+export const DAILY_BOSS_NAMES = ["Dr. Boom", "Foldemort", "Darth Fader"] as const;
+export const dailyBossName = (seat: number): string => DAILY_BOSS_NAMES[seat - 1] ?? `Boss ${seat}`;
 
 /** Adds " 2", " 3"… so no two seats share a name (compared without regard to case). */
 export function uniqueName(name: string, taken: readonly string[]): string {
@@ -204,6 +208,103 @@ export interface SettingsRequest extends SinceRequest {
 }
 export interface ProfileRequest extends SinceRequest, Profile {}
 
+// --- Daily Deal wire types ---------------------------------------------------------------------
+
+export type CompactDailyMove = number[] | null;
+
+export interface DailyAttemptInfo {
+  name: string;
+  color: ColorId | null;
+  won: boolean;
+  winnerSeat: number;
+  turns: number;
+  cardsLeft: number;
+  chops: number;
+  caughtWithTwo: boolean;
+  isMe: boolean;
+}
+
+export interface DailyBotRunInfo {
+  botId: string;
+  name: string;
+  won: boolean;
+  winnerSeat: number;
+  turns: number;
+  cardsLeft: number;
+  chops: number;
+  caughtWithTwo: boolean;
+}
+
+export interface DailyBossTally {
+  seat: number;
+  name: string;
+  wins: number;
+}
+
+export interface DailyWinEntry {
+  date: string;
+  kind: "human" | "bot";
+  name: string;
+  color: ColorId | null;
+  turns: number;
+  chops: number;
+  isMe: boolean;
+}
+
+export interface DailyStandingEntry {
+  id: string;
+  kind: "human" | "bot";
+  name: string;
+  color: ColorId | null;
+  wins: number;
+  games: number;
+  practiceWins: number;
+  chops: number;
+  isMe: boolean;
+}
+
+export interface DailyBossStanding {
+  seat: number;
+  name: string;
+  humanWins: number;
+  botWins: number;
+  totalWins: number;
+}
+
+export interface DailyOverview {
+  date: string;
+  seed: number;
+  rules: RuleOptions;
+  bosses: readonly string[];
+  today: {
+    humanPlayedCount: number;
+    humanWinners: DailyAttemptInfo[];
+    botRuns: DailyBotRunInfo[];
+    bossHaul: DailyBossTally[];
+    practiceCount: number;
+    myAttempt: DailyAttemptInfo | null;
+    myPracticeWon: boolean;
+    myPracticeTry: number | null;
+    myPracticeCount: number;
+  };
+  recentWins: DailyWinEntry[];
+  daysSinceLastHumanWin: number | null;
+  standings: DailyStandingEntry[];
+  bossStandings: DailyBossStanding[];
+}
+
+export interface DailySubmitRequest {
+  date: string;
+  profile: Profile;
+  moves: CompactDailyMove[];
+}
+
+export interface DailySubmitResponse {
+  isOfficial: boolean;
+  summary: DailyGameSummary;
+  overview: DailyOverview;
+}
+
 export type ErrorCode =
   | "bad_request"
   | "unauthorized"
@@ -268,4 +369,18 @@ export function parseProfile(input: unknown): Profile | null {
 
 export function parseSince(input: unknown): number {
   return Number.isInteger(input) && (input as number) >= -1 ? (input as number) : -1;
+}
+
+export const isPlayerToken = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+
+export function parseDailyMoves(input: unknown): Move[] | null {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 500) return null;
+  const moves: Move[] = [];
+  for (const item of input) {
+    const parsed = item === null ? { type: "pass" as const } : parseMove({ type: "play", cards: item });
+    if (!parsed) return null;
+    moves.push(parsed);
+  }
+  return moves;
 }

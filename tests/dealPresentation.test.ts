@@ -15,7 +15,7 @@ describe("deal presentation", () => {
     const opener = viewFor(game, game.turn);
     expect(openingMessage(opener, "You")).toContain("3♠");
     const observer = viewFor(game, (game.turn + 1) % 4);
-    expect(openingMessage(observer, "Bot One")).toBe("Bot One starts!");
+    expect(openingMessage(observer, "Deck Luthor")).toBe("Deck Luthor starts!");
     expect(openingMessage({ ...opener, instantWin: "fourTwos" }, "You")).toBe("Instant win!");
   });
 

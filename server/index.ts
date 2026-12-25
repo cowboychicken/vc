@@ -6,8 +6,9 @@ const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
 const staticDir = process.env.STATIC_DIR ?? "dist";
 const trustProxy = process.env.TRUST_PROXY === "true";
+const dailyFile = process.env.DAILY_FILE ?? "data/daily.json";
 
-const api = createApi({ trustProxy });
+const api = createApi({ trustProxy, dailyFile });
 const serveStatic = createStatic(staticDir);
 
 const server = createServer((req, res) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Bot, heuristicBot, playOut, randomBot, rlBot } from "../src/bots";
+import { type Bot, heuristicBot, playOut, randomBot, rlBot, wildcardBot } from "../src/bots";
 import { type GameState, type RuleOptions, makeRng, newGame, viewFor } from "../src/engine";
 
 /** Wraps a bot to assert that it never sees anything beyond its own seat during play. */
@@ -50,6 +50,14 @@ describe("seeded bot games", () => {
     }
   });
 
+  it("wildcard bot plays legal, terminating, card-conserving games", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const final = checkedGame(seed, Array(4).fill(wildcardBot), seed % 2 ? undefined : seed % 4);
+      expect(final.winner).not.toBeNull();
+      if (!final.instantWin) expect(final.hands[final.winner!]).toEqual([]);
+    }
+  });
+
   it("plays legal, terminating, card-conserving games when bombs beat anything", () => {
     const rules = { bombsBeatAnything: true };
     for (const bot of [heuristicBot, randomBot, rlBot]) {
@@ -77,6 +85,17 @@ describe("seeded bot games", () => {
       }
       expect(wins / games, bot.name).toBeGreaterThan(0.4);
     }
+  });
+
+  it("wildcard bot clearly beats random bots", () => {
+    let wins = 0;
+    const games = 120;
+    for (let seed = 1; seed <= games; seed++) {
+      const bots = [wildcardBot, randomBot, randomBot, randomBot];
+      const final = playOut(newGame({ seed, leader: 0 }), bots, makeRng(seed));
+      if (final.winner === 0) wins++;
+    }
+    expect(wins / games, wildcardBot.name).toBeGreaterThan(0.4);
   });
 
   it("RL bot outperforms heuristic bots across all 4 seats", () => {

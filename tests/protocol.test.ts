@@ -72,8 +72,9 @@ describe("names", () => {
   });
 
   it("gives bots fixed names that a player's name is kept apart from", () => {
-    expect([0, 1, 2, 3].map(botName)).toEqual(["Bot Four", "Bot One", "Bot Two", "Bot Three"]);
-    expect(uniqueName("bot one", [botName(1)])).toBe("bot one 2");
+    expect([0, 1, 2, 3].map(botName)).toEqual(["Boba Sweat", "Deck Luthor", "Foldtron", "Low Key"]);
+    expect(uniqueName("deck luthor", [botName(1)])).toBe("deck lutho 2");
+    expect(uniqueName("foldtron", [botName(2)])).toBe("foldtron 2");
   });
 });
 

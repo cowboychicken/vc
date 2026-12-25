@@ -1,7 +1,11 @@
 import type { BotLevel } from "../bots";
 import type { Move, RuleOptions } from "../engine";
 import {
+  type CompactDailyMove,
   type CreateRoomRequest,
+  type DailyOverview,
+  type DailySubmitRequest,
+  type DailySubmitResponse,
   type ErrorBody,
   type ErrorCode,
   type KickRequest,
@@ -105,3 +109,20 @@ export const kickRoomPlayer = (code: string, token: string, seat: number, since:
 
 export const leaveRoom = (code: string, token: string) =>
   request<{ ok: true }>("POST", room(code, "leave"), { token, body: {} });
+
+export const fetchDaily = (playerToken?: string, signal?: AbortSignal) =>
+  request<DailyOverview>("GET", "/api/daily", { token: playerToken, signal });
+
+export const submitDailyResult = (
+  playerToken: string,
+  date: string,
+  profile: Profile,
+  moves: CompactDailyMove[],
+) =>
+  request<DailySubmitResponse>("POST", "/api/daily/result", {
+    token: playerToken,
+    body: { date, profile, moves } satisfies DailySubmitRequest,
+  });
+
+export const syncDailyProfile = (playerToken: string, profile: Profile) =>
+  request<DailyOverview>("POST", "/api/daily/profile", { token: playerToken, body: profile });

@@ -6,5 +6,6 @@ __pycache__/
 node_modules/
 dist/
 dist-server/
+data/
 rl/dist/
 rl/checkpoints*/

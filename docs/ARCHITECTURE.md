@@ -19,7 +19,7 @@ How the game is built, why, and where the sharp edges are. For commands and the 
 
 - **One engine, two homes.** `src/engine` and `src/bots` are plain TypeScript with no DOM and no Node APIs. The retained local-game module runs them in the browser; online rooms run the same code on the server, which acts as the referee. The public app currently exposes multiplayer only.
 - **One screen, two sources.** `GameScreen` only knows how to draw a `PlayerView` for "my seat" and report a `Move`. `OnlineApp` feeds it from the network; the unmounted `LocalGame` module feeds it from a local reducer.
-- **Nothing is stored server-side.** Rooms live in memory and disappear when everyone leaves (or the server restarts). The browser stores a name, a colour, settings and seat tokens in `localStorage`.
+- **Nothing is stored server-side for rooms; Daily Deals persist to JSON.** Rooms live in memory and disappear when everyone leaves (or the server restarts). Daily Deal attempts, Regular Bot challenger runs, and player profiles are saved in `data/daily.json` (`DAILY_FILE`). The browser stores a name, colour, persistent `playerToken` (`vc13.playerToken` / `vc13_token` cookie), settings and seat tokens in `localStorage`.
 
 ## 2. The engine (`src/engine`)
 
@@ -111,7 +111,8 @@ Types, validators, name/colour rules and room-code handling are all in `src/net/
 ### Room behaviour
 
 - **Phases:** `lobby` (only for an instant between creating a room and the client's first start) → `playing` → `over` → (host starts, or automatically after 25 seconds) `playing` …
-- **Seats:** the host starts in seat 0. Empty seats are bots named by seat: Bot One, Bot Two and Bot Three for seats 1 to 3 (and Bot Four if seat 0 is ever vacated). A joiner takes the lowest bot seat.
+- **Seats:** the host starts in seat 0. Empty seats are regular bots named by seat: `Deck Luthor`, `Foldtron` and `Low Key` for seats 1 to 3 (and `Boba Sweat` if seat 0 is ever vacated). A joiner takes the lowest bot seat.
+- **Daily Deal:** `DailyStore` (`server/daily.ts`) generates a unique deterministic daily seed (`src/engine/daily.ts`) for each UTC date (tracking used seeds/deal codes in `data/daily.json` so deals don't repeat), runs the three Regular Bots (`Deck Luthor`, `Foldtron`, `Low Key`) once per day from Seat 0 via `simulateDailyChallengers`, and records human attempts against the three Daily Deal Bosses (`Dr. Boom`, `Foldemort`, `Darth Fader`). Only a player's first finished attempt each day counts as official; later runs are recorded as practice retries. `GET /api/daily`, `POST /api/daily/result`, and `POST /api/daily/profile` power the Daily Board and multi-day history.
 - **Quickplay:** a random room must have at least one present human and either a bot seat or the player's existing seat. Rooms that rejected a saved token are excluded. If none qualifies, the server creates and starts a new room for the player.
 - **Kicking:** only the host can kick another human. Their seat becomes a bot; the old token is denied if it tries to reclaim the seat, but no account-level ban is possible.
 - **Player stats:** `RoomManager` tracks each human participant by room token and each bot by its fixed seat, independently of seat changes. A finished game counts once for everyone who occupied a seat during it, including mid-game arrivals and leavers; its win goes to the winning seat's occupant at the end. A bot replacing a player who left counts separately. Renames update the participant's displayed name. Stats persist only in the room's memory and are lost with the room. To bound history, a room admits at most 100 distinct human participants over its lifetime; returning participants do not consume another slot.

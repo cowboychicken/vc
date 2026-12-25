@@ -182,7 +182,7 @@ export class RoomManager {
       seats,
       host: 0,
       rules: prefs.rules ?? DEFAULT_RULES,
-      botLevel: prefs.botLevel ?? "normal",
+      botLevel: prefs.botLevel ?? "hard",
       games: 0,
       wins: new Array<number>(NUM_SEATS).fill(0),
       participants,

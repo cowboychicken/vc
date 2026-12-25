@@ -8,19 +8,25 @@ import {
   POLL_SECONDS,
   PROTOCOL_VERSION,
   VERSION_HEADER,
+  isPlayerToken,
   normalizeRoomCode,
   parseBotLevel,
+  parseDailyMoves,
   parseMove,
   parseProfile,
   parseRoomTokens,
   parseRules,
   parseSince,
 } from "../src/net/protocol";
+import { DailyStore } from "./daily";
 import { RateLimiter } from "./limits";
 import { RoomError, RoomManager } from "./rooms";
 
 export interface ApiOptions {
   manager?: RoomManager;
+  dailyStore?: DailyStore;
+  /** Path to `daily.json` when `dailyStore` is omitted. Null/undefined keeps Daily stats in memory. */
+  dailyFile?: string | null;
   /** Trust Cloudflare / proxy headers for the client's address. Only safe behind such a proxy. */
   trustProxy?: boolean;
   /** Longest a long poll waits, in milliseconds. Keep it under any proxy's idle timeout. */
@@ -36,10 +42,12 @@ export interface Api {
   /** Handles `/api/*` requests. Returns false, without touching the response, for anything else. */
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
   manager: RoomManager;
+  daily: DailyStore;
   close: () => void;
 }
 
 const MAX_BODY_BYTES = 4096;
+const MAX_DAILY_BODY_BYTES = 32_768;
 
 class HttpError extends RoomError {}
 
@@ -58,12 +66,12 @@ function sendError(res: ServerResponse, status: number, error: ErrorCode, messag
   send(res, status, body);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       req.resume();
       throw new HttpError(413, "too_large", "That request is too big.");
     }
@@ -87,6 +95,7 @@ function bearer(req: IncomingMessage): string {
 export function createApi(options: ApiOptions = {}): Api {
   const now = options.now ?? Date.now;
   const manager = options.manager ?? new RoomManager({ now });
+  const daily = options.dailyStore ?? new DailyStore({ filePath: options.dailyFile, now });
   const maxWaitMs = options.maxWaitMs ?? POLL_SECONDS * 1000;
   const creates = new RateLimiter(options.createLimit ?? 20, 10 * 60_000, now);
   const sweepMs = options.sweepMs ?? 1_000;
@@ -214,9 +223,37 @@ export function createApi(options: ApiOptions = {}): Api {
         send(res, 200, { ok: true, rooms: manager.roomCount });
         return true;
       }
-      if (parts[0] !== "rooms") throw new RoomError(404, "not_found", "Not found.");
+      if (parts[0] !== "rooms" && parts[0] !== "daily") throw new RoomError(404, "not_found", "Not found.");
       if (req.headers[VERSION_HEADER] !== String(PROTOCOL_VERSION)) {
         throw new RoomError(426, "outdated", "VC_13 has been updated. Reload the page to continue.");
+      }
+
+      if (parts[0] === "daily") {
+        const token = bearer(req);
+        if (parts.length === 1 && req.method === "GET") {
+          send(res, 200, daily.overview(token));
+          return true;
+        }
+        if (parts.length === 2 && parts[1] === "result" && req.method === "POST") {
+          if (!isPlayerToken(token)) throw new RoomError(401, "unauthorized", "Missing player token.");
+          const body = await readJson(req, MAX_DAILY_BODY_BYTES);
+          const profile = parseProfile(body.profile);
+          const moves = parseDailyMoves(body.moves);
+          if (!profile || typeof body.date !== "string" || !moves) {
+            throw new RoomError(400, "bad_request", "That Daily Deal submission isn't valid.");
+          }
+          send(res, 200, daily.submitResult(token, profile, body.date, moves));
+          return true;
+        }
+        if (parts.length === 2 && parts[1] === "profile" && req.method === "POST") {
+          if (!isPlayerToken(token)) throw new RoomError(401, "unauthorized", "Missing player token.");
+          const body = await readJson(req);
+          const profile = parseProfile(body);
+          if (!profile) throw new RoomError(400, "bad_request", "Pick a name and a colour.");
+          send(res, 200, daily.updateProfile(token, profile));
+          return true;
+        }
+        throw new RoomError(404, "not_found", "Not found.");
       }
 
       if (parts.length === 1) {
@@ -281,6 +318,7 @@ export function createApi(options: ApiOptions = {}): Api {
   return {
     handle,
     manager,
+    daily,
     close: () => {
       if (timer) clearInterval(timer);
     },

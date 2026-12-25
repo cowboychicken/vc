@@ -57,7 +57,7 @@ describe("game screen cards", () => {
 });
 
 describe("game text", () => {
-  const players = { ...LOCAL_PLAYERS, names: ["You", "James", "Bot Two", "Bot Three"] };
+  const players = { ...LOCAL_PLAYERS, names: ["You", "James", "Foldtron", "Low Key"] };
 
   function renderScreen(current: PlayerView, phase: "dealing" | "intro" | "ready" = "ready", playbackPending = false) {
     return renderToStaticMarkup(createElement(
@@ -97,7 +97,7 @@ describe("game text", () => {
   it("shows only the combination label above the table cards", () => {
     const markup = renderToStaticMarkup(createElement(Felt, { view: view(), showLog: false }));
     expect(markup).toContain('<div class="played-label">single</div>');
-    expect(markup).not.toContain("Bot Two");
+    expect(markup).not.toContain("Foldtron");
   });
 
   it("styles human and bot names in opening, playing, and beat messages", () => {
@@ -105,11 +105,11 @@ describe("game text", () => {
     expect(renderScreen({ ...current, turn: 1 }, "intro"))
       .toContain('<span class="status-name">James</span> starts!');
     expect(renderScreen({ ...current, turn: 2 }))
-      .toContain('<span class="status-name">Bot Two</span> is playing…');
+      .toContain('<span class="status-name">Foldtron</span> is playing…');
     expect(renderScreen({ ...current, table: { seat: 1, combo: combo("3♠") } }))
       .toContain('<span class="status-name">James</span>&#x27;s');
     expect(renderScreen({ ...current, table: { seat: 2, combo: combo("3♠") } }))
-      .toContain('<span class="status-name">Bot Two</span>&#x27;s');
+      .toContain('<span class="status-name">Foldtron</span>&#x27;s');
   });
 
   it("does not style the player's own messages as opponent names", () => {
