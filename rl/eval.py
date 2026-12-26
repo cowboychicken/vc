@@ -41,17 +41,36 @@ def main() -> None:
         default="both",
         help="Rule set(s) to evaluate under",
     )
+    p.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Optional baseline policy (.json or .pt) to play head-to-head against",
+    )
+    p.add_argument(
+        "--free-lead",
+        action="store_true",
+        help="Evaluate Game 2+ free-lead openings instead of Game 1 (3♠ required)",
+    )
     args = p.parse_args()
 
     weights = load_weights(args.policy)
+    baseline = load_weights(args.baseline) if args.baseline else None
     rule_sets = ["standard", "bombs"] if args.rules == "both" else [args.rules]
 
     with TienLenBridgeEnv(num_envs=1) as env:
         for rule in rule_sets:
-            res = env.evaluate(weights, seeds=args.seeds, rules=rule)
+            res = env.evaluate(
+                weights,
+                seeds=args.seeds,
+                rules=rule,
+                baseline=baseline,
+                free_lead=args.free_lead,
+            )
             rnd = res["vsRandom"]
             heur = res["vsHeuristic"]
-            print(f"=== {rule} ({rnd['games']} games per matchup) ===")
+            mode_label = "free-lead" if args.free_lead else "3♠ opening"
+            print(f"=== {rule} / {mode_label} ({rnd['games']} games per matchup) ===")
             print(
                 f"  vs randomBot:    {rnd['winRate']:.1%} ({rnd['wins']}/{rnd['games']}) "
                 f"| avg cards on loss: {rnd['avgCardsOnLoss']:.2f}"
@@ -60,6 +79,12 @@ def main() -> None:
                 f"  vs heuristicBot: {heur['winRate']:.1%} ({heur['wins']}/{heur['games']}) "
                 f"| avg cards on loss: {heur['avgCardsOnLoss']:.2f}"
             )
+            if "vsBaseline" in res:
+                base = res["vsBaseline"]
+                print(
+                    f"  vs baseline:     {base['winRate']:.1%} ({base['wins']}/{base['games']}) "
+                    f"| avg cards on loss: {base['avgCardsOnLoss']:.2f}"
+                )
 
 
 if __name__ == "__main__":

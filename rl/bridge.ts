@@ -45,6 +45,9 @@ interface Config {
   rules: RulesMode;
   rewardMode: RewardMode;
   freeLeadProb: number;
+  snapshotProb: number;
+  heuristicProb: number;
+  randomProb: number;
   seed: number;
 }
 
@@ -54,6 +57,9 @@ let config: Config = {
   rules: "standard",
   rewardMode: "shaped",
   freeLeadProb: 0.5,
+  snapshotProb: 0.4,
+  heuristicProb: 0.55,
+  randomProb: 0.05,
   seed: 1,
 };
 let rng = makeRng(1);
@@ -78,11 +84,14 @@ function pickOpponentBot(mode: OpponentMode): Bot {
   }
   const r = rng();
   if (snapshotBots.length > 0) {
-    if (r < 0.40) return snapshotBots[Math.floor(rng() * snapshotBots.length)]!;
-    if (r < 0.95) return heuristicBot;
+    const total = config.snapshotProb + config.heuristicProb + config.randomProb;
+    const p = total > 0 ? r * total : r;
+    if (p < config.snapshotProb) return snapshotBots[Math.floor(rng() * snapshotBots.length)]!;
+    if (p < config.snapshotProb + config.heuristicProb) return heuristicBot;
     return randomBot;
   }
-  return r < 0.85 ? heuristicBot : randomBot;
+  const heurTotal = config.heuristicProb + config.randomProb;
+  return heurTotal > 0 && r * heurTotal < config.heuristicProb ? heuristicBot : randomBot;
 }
 
 function makeOpponents(): Bot[] {
@@ -178,6 +187,9 @@ function handleInit(msg: {
   rules?: RulesMode;
   rewardMode?: RewardMode;
   freeLeadProb?: number;
+  snapshotProb?: number;
+  heuristicProb?: number;
+  randomProb?: number;
   seed?: number;
 }) {
   config = {
@@ -186,6 +198,9 @@ function handleInit(msg: {
     rules: msg.rules ?? "standard",
     rewardMode: msg.rewardMode ?? "shaped",
     freeLeadProb: msg.freeLeadProb ?? 0.5,
+    snapshotProb: msg.snapshotProb ?? 0.4,
+    heuristicProb: msg.heuristicProb ?? 0.55,
+    randomProb: msg.randomProb ?? 0.05,
     seed: msg.seed ?? 1,
   };
   rng = makeRng(config.seed ^ 0x9e3779b9);
@@ -254,10 +269,16 @@ function handleStep(msg: { actions: number[] }) {
 function handleSetOpponents(msg: {
   opponent?: OpponentMode;
   rewardMode?: RewardMode;
+  snapshotProb?: number;
+  heuristicProb?: number;
+  randomProb?: number;
   snapshots?: MlpPolicyWeights[];
 }) {
   if (msg.opponent) config.opponent = msg.opponent;
   if (msg.rewardMode) config.rewardMode = msg.rewardMode;
+  if (msg.snapshotProb !== undefined) config.snapshotProb = msg.snapshotProb;
+  if (msg.heuristicProb !== undefined) config.heuristicProb = msg.heuristicProb;
+  if (msg.randomProb !== undefined) config.randomProb = msg.randomProb;
   if (msg.snapshots) {
     snapshotBots = msg.snapshots.map((w, i) => createMlpBot(`snapshot-${i}`, w));
   }
@@ -269,14 +290,25 @@ function handleSetOpponents(msg: {
   };
 }
 
-function evalAgainst(agent: Bot, opponent: Bot, seeds: number, rules: RuleOptions) {
+function evalAgainst(
+  agent: Bot,
+  opponent: Bot,
+  seeds: number,
+  rules: RuleOptions,
+  freeLead = false,
+) {
   let wins = 0;
   let totalCardsLeft = 0;
   const totalGames = seeds * NUM_PLAYERS;
   for (let s = 1; s <= seeds; s++) {
     for (let seat = 0; seat < NUM_PLAYERS; seat++) {
       const bots = Array.from({ length: NUM_PLAYERS }, (_, i) => (i === seat ? agent : opponent));
-      const final = playOut(newGame({ seed: s + 5_000_000, rules }), bots, makeRng(s * 17 + seat));
+      const leader = freeLead ? (s + seat) % NUM_PLAYERS : undefined;
+      const final = playOut(
+        newGame({ seed: s + 5_000_000, leader, rules }),
+        bots,
+        makeRng(s * 17 + seat),
+      );
       if (final.winner === seat) wins++;
       else totalCardsLeft += final.hands[seat]!.length;
     }
@@ -292,16 +324,24 @@ function evalAgainst(agent: Bot, opponent: Bot, seeds: number, rules: RuleOption
 
 function handleEval(msg: {
   weights: MlpPolicyWeights;
+  baseline?: MlpPolicyWeights;
   seeds?: number;
   rules?: "standard" | "bombs";
+  freeLead?: boolean;
 }) {
   const agent = createMlpBot("rl-eval", msg.weights);
   const seeds = msg.seeds ?? 100;
   const rules: RuleOptions = { bombsBeatAnything: msg.rules === "bombs" };
-  return {
-    vsRandom: evalAgainst(agent, randomBot, seeds, rules),
-    vsHeuristic: evalAgainst(agent, heuristicBot, seeds, rules),
+  const freeLead = msg.freeLead ?? false;
+  const out: Record<string, unknown> = {
+    vsRandom: evalAgainst(agent, randomBot, seeds, rules, freeLead),
+    vsHeuristic: evalAgainst(agent, heuristicBot, seeds, rules, freeLead),
   };
+  if (msg.baseline) {
+    const baseline = createMlpBot("rl-baseline", msg.baseline);
+    out.vsBaseline = evalAgainst(agent, baseline, seeds, rules, freeLead);
+  }
+  return out;
 }
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });

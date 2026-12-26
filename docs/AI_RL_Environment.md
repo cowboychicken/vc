@@ -109,21 +109,22 @@ python -u rl/train_ppo.py --opponent random --updates 20 --eval-every 10 --eval-
 #    then mixes in self-play snapshots + heuristicBot + randomBot):
 python -u rl/train_ppo.py --opponent curriculum --rules both --updates 400 --eval-every 20
 
-# 3. Resume a previous run (e.g. moving checkpoints from laptop to a GPU desktop):
-python -u rl/train_ppo.py --resume rl/checkpoints/latest.pt --updates 400 --device auto
+# 3. Resume with higher self-play (Stage 3 refinement) & head-to-head baseline tracking:
+python -u rl/train_ppo.py --resume rl/checkpoints_v3/latest.pt --snapshot-prob 0.65 --heuristic-prob 0.30 --random-prob 0.05 --lr 1.5e-4 --lr-end 2e-5 --ent-coef 0.01 --ent-end 0.002 --baseline rl/checkpoints_v3/latest_policy.json --updates 120 --eval-every 20 --out-dir rl/checkpoints_v3_s3
 ```
 
-Checkpoints and exported weights are written to `rl/checkpoints/` (gitignored):
-- `best.pt` / `latest.pt`: full PyTorch training state (model, optimizer, step count, `curriculum_stage`, and `snapshots` for seamless `--resume`).
+Checkpoints and exported weights are written to `rl/checkpoints*/` (gitignored):
+- `best.pt` / `latest.pt`: full PyTorch training state (model, optimizer, step count, `curriculum_stage`, `best_snapshot`, and `snapshots` for seamless `--resume`).
 - `best_policy.json` / `latest_policy.json`: lightweight actor weights ready for `createMlpBot` in TypeScript.
 
 ### Benchmarking
 
-Evaluate any exported `*_policy.json` or `.pt` checkpoint across all 4 seat positions under both `standard` (`bombsBeatAnything: false`) and `bombs` (`bombsBeatAnything: true`) rules:
+Evaluate any exported `*_policy.json` or `.pt` checkpoint across all 4 seat positions under both `standard` (`bombsBeatAnything: false`) and `bombs` (`bombsBeatAnything: true`) rules (optionally add `--free-lead` for Game 2+ openings and `--baseline` for head-to-head against a prior policy):
 
 ```sh
 source .venv/bin/activate
-python rl/eval.py rl/checkpoints/best_policy.json --seeds 100 --rules both
+python rl/eval.py rl/checkpoints_v3_s3/latest_policy.json --seeds 500 --rules both
+python rl/eval.py rl/checkpoints_v3_s3/latest_policy.json --baseline rl/checkpoints_v3/latest_policy.json --seeds 500 --rules both --free-lead
 ```
 
 Target milestones:

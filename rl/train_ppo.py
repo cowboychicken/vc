@@ -62,8 +62,17 @@ def parse_args() -> argparse.Namespace:
         default=0.5,
         help="Fraction of training games starting with a free leader (Game 2+ style)",
     )
+    p.add_argument("--snapshot-prob", type=float, default=0.40, help="Stage 2+ snapshot opponent weight")
+    p.add_argument("--heuristic-prob", type=float, default=0.55, help="Stage 2+ heuristicBot opponent weight")
+    p.add_argument("--random-prob", type=float, default=0.05, help="Stage 2+ randomBot opponent weight")
     p.add_argument("--eval-every", type=int, default=10, help="Evaluate every N updates")
     p.add_argument("--eval-seeds", type=int, default=50, help="Seeds per eval (x4 seats)")
+    p.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Optional policy JSON to benchmark head-to-head during evals",
+    )
     p.add_argument("--snapshot-every", type=int, default=20, help="Evaluate & gate snapshots every N updates")
     p.add_argument("--max-snapshots", type=int, default=6)
     p.add_argument("--device", default="auto", help="auto, cpu, or cuda")
@@ -118,11 +127,13 @@ def main() -> None:
         initial_opp = args.opponent
 
     initial_reward = args.stage2_reward if curriculum_stage == 2 else "shaped"
+    baseline_weights = json.loads(args.baseline.read_text()) if args.baseline else None
 
     print(
         f"Training on {device} | envs={args.num_envs} | rollout={args.rollout_steps} | "
         f"actor={args.hidden_dim} | critic={args.critic_hidden_dim} | "
-        f"opponent={args.opponent} | rules={args.rules} | stage2_reward={args.stage2_reward} | "
+        f"opponent={args.opponent} ({args.snapshot_prob:.0%}/{args.heuristic_prob:.0%}/{args.random_prob:.0%}) | "
+        f"rules={args.rules} | stage2_reward={args.stage2_reward} | "
         f"free_lead={args.free_lead_prob:.0%}"
     )
 
@@ -132,11 +143,21 @@ def main() -> None:
         rules=args.rules,
         reward_mode=initial_reward,
         free_lead_prob=args.free_lead_prob,
+        snapshot_prob=args.snapshot_prob,
+        heuristic_prob=args.heuristic_prob,
+        random_prob=args.random_prob,
         seed=args.seed + start_update,
     ) as env:
         if snapshots:
             pool = ([best_snapshot] + [s for s in snapshots if s != best_snapshot])[: args.max_snapshots] if best_snapshot else snapshots
-            env.set_opponents(initial_opp, snapshots=pool, reward_mode=initial_reward)
+            env.set_opponents(
+                initial_opp,
+                snapshots=pool,
+                reward_mode=initial_reward,
+                snapshot_prob=args.snapshot_prob,
+                heuristic_prob=args.heuristic_prob,
+                random_prob=args.random_prob,
+            )
         states_np, critic_np, actions_list = env.reset()
         t0 = time.perf_counter()
 
@@ -286,9 +307,17 @@ def main() -> None:
             ):
                 curriculum_stage = 2
                 snapshots.append(model.export_weights_dict())
-                env.set_opponents("mixed", snapshots=snapshots, reward_mode=args.stage2_reward)
+                env.set_opponents(
+                    "mixed",
+                    snapshots=snapshots,
+                    reward_mode=args.stage2_reward,
+                    snapshot_prob=args.snapshot_prob,
+                    heuristic_prob=args.heuristic_prob,
+                    random_prob=args.random_prob,
+                )
                 print(
-                    f">>> Curriculum stage 2: switching to mixed (40% snapshots + 55% heuristicBot + 5% randomBot) "
+                    f">>> Curriculum stage 2: switching to mixed "
+                    f"({args.snapshot_prob:.0%} snapshots + {args.heuristic_prob:.0%} heuristicBot + {args.random_prob:.0%} randomBot) "
                     f"& reward={args.stage2_reward}"
                 )
 
@@ -299,16 +328,26 @@ def main() -> None:
                 rnd_wrs: list[float] = []
                 heur_wrs: list[float] = []
                 for eval_rule in eval_rule_list:
-                    res = env.evaluate(weights_dict, seeds=args.eval_seeds, rules=eval_rule)
+                    res = env.evaluate(
+                        weights_dict,
+                        seeds=args.eval_seeds,
+                        rules=eval_rule,
+                        baseline=baseline_weights,
+                    )
                     rnd_wr_r = res["vsRandom"]["winRate"]
                     heur_wr_r = res["vsHeuristic"]["winRate"]
                     heur_cards = res["vsHeuristic"]["avgCardsOnLoss"]
                     rnd_wrs.append(rnd_wr_r)
                     heur_wrs.append(heur_wr_r)
+                    base_msg = (
+                        f" | vs base: {res['vsBaseline']['winRate']:.1%}"
+                        if "vsBaseline" in res
+                        else ""
+                    )
                     print(
                         f"  [EVAL {eval_rule:8s} x{res['vsRandom']['games']} games] "
-                        f"vs randomBot: {rnd_wr_r:.1%} | vs heuristicBot: {heur_wr_r:.1%} "
-                        f"(avg cards on loss: {heur_cards:.2f})"
+                        f"vs randomBot: {rnd_wr_r:.1%} | vs heuristicBot: {heur_wr_r:.1%}"
+                        f"{base_msg} (avg cards on loss: {heur_cards:.2f})"
                     )
                 heur_wr = float(np.mean(heur_wrs))
 

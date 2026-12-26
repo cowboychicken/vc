@@ -80,4 +80,36 @@ For pipeline architecture, feature encoding (currently `STATE_DIM = 196`, `ACTIO
 | **Bombs beat anything** (`true`) | vs `3 × heuristicBot` | 45.6% (913/2,000), avg cards on loss 3.59 | **47.4%** (948/2,000), avg cards on loss 3.79 |
 | **Bombs beat anything** (`true`) | vs `3 × randomBot` | 78.8% (1,577/2,000), avg cards on loss 3.85 | **81.0%** (1,619/2,000), avg cards on loss 4.09 |
 
-**Takeaway:** Winning **~47.5%** of 4-player games against `3 × heuristicBot` means each `heuristicBot` averages only **~17.5%** (~2.7× win-rate advantage over `heuristicBot`) across both rule sets, while also improving against `randomBot` (`82.6%` / `81.0%`). *(Promoted `v3 latest_policy.json` into `src/bots/rlPolicy.ts` as `"hard"`.)*
+**Takeaway:** Winning **~47.5%** of 4-player games against `3 × heuristicBot` means each `heuristicBot` averages only **~17.5%** (~2.7× win-rate advantage over `heuristicBot`) across both rule sets, while also improving against `randomBot` (`82.6%` / `81.0%`). *(Superseded in `src/bots/rlPolicy.ts` by Run 4 Stage 3.)*
+
+---
+
+## Run 4: Stage 3 High Self-Play Refinement (Updates 161–280)
+
+- **Model:** Resumed Run 3 `rl/checkpoints_v3/latest.pt` (`STATE_DIM = 196`, `ACTION_DIM = 77`, `hidden_dim = 128` Actor + `256` Asymmetric Critic).
+- **Changes vs. Run 3:**
+  - Increased self-play snapshots from `40%` → `65%` (`65%` quality-gated snapshots + `30%` `heuristicBot` + `5%` `randomBot`).
+  - Added `--snapshot-prob`, `--heuristic-prob`, `--random-prob`, `--baseline` head-to-head tracking, and `--free-lead` Game 2+ evaluation.
+  - Lowered LR (`1.5e-4` → `2e-5`) and entropy (`0.01` → `0.002`) for fine-tuning.
+- **Command:** `python -u rl/train_ppo.py --resume rl/checkpoints_v3/latest.pt --hidden-dim 128 --critic-hidden-dim 256 --opponent curriculum --rules both --stage2-reward winloss --free-lead-prob 0.5 --snapshot-prob 0.65 --heuristic-prob 0.30 --random-prob 0.05 --lr 1.5e-4 --lr-end 2e-5 --ent-coef 0.01 --ent-end 0.002 --updates 120 --eval-every 20 --eval-seeds 75 --baseline rl/checkpoints_v3/latest_policy.json --out-dir rl/checkpoints_v3_s3`
+  - `best_policy.json` saved at update 200 (`52.0%` standard / `52.0%` bombs vs `heuristicBot` on 300-game evals).
+  - `latest_policy.json` saved at update 280 (`50.3%` / `49.0%` vs `heuristicBot`, `27.7%` / `27.3%` vs `3 × v3_upd160` on 300-game evals).
+
+### 2,000-Game Benchmark (`500` seeds × 4 seats per matchup)
+
+| Opening / Rule set | Matchup | `best_policy.json` (upd 200) | `latest_policy.json` (upd 280) |
+| --- | --- | --- | --- |
+| **Game 1 (`3♠`) · Standard** | vs `3 × heuristicBot` | **50.0%** (999/2,000) | 49.0% (981/2,000) |
+| **Game 1 (`3♠`) · Standard** | vs `3 × randomBot` | **82.0%** (1,641/2,000) | 81.2% (1,623/2,000) |
+| **Game 1 (`3♠`) · Standard** | vs `3 × v3_upd160` | 26.0% (520/2,000) | **26.6%** (532/2,000) |
+| **Game 1 (`3♠`) · Bombs** | vs `3 × heuristicBot` | **49.5%** (990/2,000) | 49.2% (985/2,000) |
+| **Game 1 (`3♠`) · Bombs** | vs `3 × randomBot` | **81.5%** (1,631/2,000) | 81.4% (1,628/2,000) |
+| **Game 1 (`3♠`) · Bombs** | vs `3 × v3_upd160` | **26.8%** (535/2,000) | 26.6% (531/2,000) |
+| **Game 2+ (free-lead) · Standard** | vs `3 × heuristicBot` | 46.5% (929/2,000) | **46.9%** (938/2,000) |
+| **Game 2+ (free-lead) · Standard** | vs `3 × randomBot` | 84.0% (1,680/2,000) | **84.5%** (1,690/2,000) |
+| **Game 2+ (free-lead) · Standard** | vs `3 × v3_upd160` | 25.1% (501/2,000) | **25.7%** (514/2,000) |
+| **Game 2+ (free-lead) · Bombs** | vs `3 × heuristicBot` | **46.9%** (937/2,000) | 46.8% (936/2,000) |
+| **Game 2+ (free-lead) · Bombs** | vs `3 × randomBot` | 83.9% (1,678/2,000) | **85.0%** (1,701/2,000) |
+| **Game 2+ (free-lead) · Bombs** | vs `3 × v3_upd160` | 26.8% (535/2,000) | **26.9%** (537/2,000) |
+
+**Takeaway:** Update 280 beats `3 × v3_upd160` across every tested condition (`26.6%` / `26.6%` on Game 1, `25.7%` / `26.9%` on Game 2+ free-lead vs `25.0%` baseline) while holding **49.0%–49.2%** on Game 1 and **46.8%–46.9%** on Game 2+ against `3 × heuristicBot` (~84.5–85.0% vs `randomBot` on free-lead). *(Promoted `upd 280` into `src/bots/rlPolicy.ts` as `"hard"`.)*

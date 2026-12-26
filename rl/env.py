@@ -31,6 +31,9 @@ class TienLenBridgeEnv:
         rules: str = "standard",
         reward_mode: str = "shaped",
         free_lead_prob: float = 0.5,
+        snapshot_prob: float = 0.4,
+        heuristic_prob: float = 0.55,
+        random_prob: float = 0.05,
         seed: int = 1,
     ) -> None:
         bridge = ensure_bridge_built()
@@ -50,6 +53,9 @@ class TienLenBridgeEnv:
             "rules": rules,
             "rewardMode": reward_mode,
             "freeLeadProb": free_lead_prob,
+            "snapshotProb": snapshot_prob,
+            "heuristicProb": heuristic_prob,
+            "randomProb": random_prob,
             "seed": seed,
         }
 
@@ -99,20 +105,41 @@ class TienLenBridgeEnv:
         opponent: str,
         snapshots: list[dict[str, Any]] | None = None,
         reward_mode: str | None = None,
+        snapshot_prob: float | None = None,
+        heuristic_prob: float | None = None,
+        random_prob: float | None = None,
     ) -> None:
         payload: dict[str, Any] = {"cmd": "set_opponents", "opponent": opponent}
         if snapshots is not None:
             payload["snapshots"] = snapshots
         if reward_mode is not None:
             payload["rewardMode"] = reward_mode
+        if snapshot_prob is not None:
+            payload["snapshotProb"] = snapshot_prob
+        if heuristic_prob is not None:
+            payload["heuristicProb"] = heuristic_prob
+        if random_prob is not None:
+            payload["randomProb"] = random_prob
         self._rpc(payload)
 
     def evaluate(
-        self, weights: dict[str, Any], seeds: int = 100, rules: str = "standard"
+        self,
+        weights: dict[str, Any],
+        seeds: int = 100,
+        rules: str = "standard",
+        baseline: dict[str, Any] | None = None,
+        free_lead: bool = False,
     ) -> dict[str, Any]:
-        return self._rpc(
-            {"cmd": "eval", "weights": weights, "seeds": seeds, "rules": rules}
-        )
+        payload: dict[str, Any] = {
+            "cmd": "eval",
+            "weights": weights,
+            "seeds": seeds,
+            "rules": rules,
+            "freeLead": free_lead,
+        }
+        if baseline is not None:
+            payload["baseline"] = baseline
+        return self._rpc(payload)
 
     def close(self) -> None:
         if self.proc.poll() is None:
